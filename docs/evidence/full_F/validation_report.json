@@ -1,0 +1,126 @@
+{
+  "gateway_requests": {
+    "key": [
+      "gateway_system",
+      "gateway_reference"
+    ],
+    "rows": 2524750,
+    "rows_with_blank_key": 0,
+    "distinct_complete_keys": 2500000,
+    "repeated_complete_keys": 24750,
+    "extra_rows_per_complete_key": 24750,
+    "conflicting_payload_keys": 0,
+    "rows_without_source_manifest": 0
+  },
+  "processor_events": {
+    "key": [
+      "processor_system",
+      "event_id",
+      "version"
+    ],
+    "rows": 5232927,
+    "rows_with_blank_key": 0,
+    "distinct_complete_keys": 5201123,
+    "repeated_complete_keys": 31711,
+    "extra_rows_per_complete_key": 31804,
+    "conflicting_payload_keys": 9649,
+    "invalid_versions": 0,
+    "rows_without_source_manifest": 0
+  },
+  "refund_events": {
+    "key": [
+      "processor_system",
+      "refund_id",
+      "version"
+    ],
+    "rows": 506594,
+    "rows_with_blank_key": 0,
+    "distinct_complete_keys": 504170,
+    "repeated_complete_keys": 2424,
+    "extra_rows_per_complete_key": 2424,
+    "conflicting_payload_keys": 0,
+    "invalid_versions": 0,
+    "rows_without_source_manifest": 0
+  },
+  "settlement_lines": {
+    "key": [
+      "provider_system",
+      "posting_id",
+      "version"
+    ],
+    "rows": 2892240,
+    "rows_with_blank_key": 0,
+    "distinct_complete_keys": 2864519,
+    "repeated_complete_keys": 27721,
+    "extra_rows_per_complete_key": 27721,
+    "conflicting_payload_keys": 0,
+    "invalid_versions": 0,
+    "rows_without_source_manifest": 0
+  },
+  "reference_mappings": {
+    "key": [
+      "mapping_system",
+      "mapping_id",
+      "version"
+    ],
+    "rows": 5011123,
+    "rows_with_blank_key": 0,
+    "distinct_complete_keys": 4981003,
+    "repeated_complete_keys": 30120,
+    "extra_rows_per_complete_key": 30120,
+    "conflicting_payload_keys": 0,
+    "invalid_versions": 0,
+    "rows_without_source_manifest": 0
+  },
+  "terminal_assignments": {
+    "key": [
+      "terminal_system",
+      "assignment_id"
+    ],
+    "rows": 10000,
+    "rows_with_blank_key": 0,
+    "distinct_complete_keys": 10000,
+    "repeated_complete_keys": 0,
+    "extra_rows_per_complete_key": 0,
+    "conflicting_payload_keys": 0,
+    "rows_without_source_manifest": 0
+  },
+  "delivery_manifests": {
+    "key": [
+      "source_table",
+      "delivery_id"
+    ],
+    "rows": 830,
+    "rows_with_blank_key": 0,
+    "distinct_complete_keys": 830,
+    "repeated_complete_keys": 0,
+    "extra_rows_per_complete_key": 0,
+    "conflicting_payload_keys": 0
+  },
+  "merchant_campaigns": {
+    "key": [
+      "merchant_system",
+      "campaign_id"
+    ],
+    "rows": 3750,
+    "rows_with_blank_key": 0,
+    "distinct_complete_keys": 3750,
+    "repeated_complete_keys": 0,
+    "extra_rows_per_complete_key": 0,
+    "conflicting_payload_keys": 0,
+    "rows_without_source_manifest": 0
+  },
+  "terminal_service_tickets": {
+    "key": [
+      "terminal_system",
+      "ticket_id"
+    ],
+    "rows": 30000,
+    "rows_with_blank_key": 0,
+    "distinct_complete_keys": 30000,
+    "repeated_complete_keys": 0,
+    "extra_rows_per_complete_key": 0,
+    "conflicting_payload_keys": 0,
+    "rows_without_source_manifest": 0
+  }
+}

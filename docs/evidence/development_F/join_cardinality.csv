@@ -1,0 +1,9 @@
+right_source,stage,rows,distinct_join_keys
+reference_mappings,left_before,10104,10000
+reference_mappings,right_before,20012,10000
+reference_mappings,inner_join,20220,10000
+reference_mappings,left_join,20220,10000
+terminal_service_tickets,left_before,10104,4312
+terminal_service_tickets,right_before,30000,5000
+terminal_service_tickets,inner_join,60624,4312
+terminal_service_tickets,left_join,60624,4312

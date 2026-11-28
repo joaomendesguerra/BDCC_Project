@@ -1,0 +1,19 @@
+## Q1. Which sources and keys can Finance trust for this close?
+
+For the 31 January 2026 close, the payment grain is one gateway attempt, identified by `(gateway_system, gateway_reference)`. Reference mappings connect processor and provider references to that key through `(from_system, from_reference)`. Processor events, refunds and settlement postings use their issuing system and business identifier, with versions tracked separately. Delivery manifests establish when each source record became available, and effective-dated terminal assignments identify the acquiring bank at the request time.
+
+**Table 1. Raw gateway-to-reference-mapping join on system and reference, Group F full release**
+
+| Stage | Rows | Distinct gateway keys |
+| --- | ---: | ---: |
+| Gateway requests before join | 2,524,750 | 2,500,000 |
+| Reference mappings before join | 5,011,123 | 2,500,000 |
+| Gateway left join to reference mappings | 5,060,727 | 2,500,000 |
+
+Every gateway key matched in the raw full-release join. The output doubled the gateway row count because multiple mappings can target the same payment and the inputs contain repeated keys. Before attributing amounts, resolve eligible mappings for each source reference and check that they point to a unique gateway key at the reporting cutoff.
+
+Terminal service tickets were excluded from financial reconciliation. Joining them on scoped terminal increased 2,524,750 gateway rows to 15,148,500 rows while retaining the same 5,000 distinct terminal keys. Ticket records describe maintenance activity and carry neither a payment key nor a financial amount.
+
+The Docker validation of all nine full-release files found no blank key components, invalid versions or missing source-manifest links. There were 24,750 repeated gateway keys with identical business payloads. Of 31,711 repeated processor event-version keys, 9,649 had conflicting payloads. For each cutoff, count identical replays once and flag eligible conflicts before using processor amounts.
+
+Evidence is available in the [full-release validation report](evidence/full_F/validation_report.json) and [join cardinality table](evidence/full_F/join_cardinality.csv).

@@ -131,6 +131,28 @@ def orphan(source):
     """
 
 
+def capture_issues(db, writer, scope, amount_rows, date_rows):
+    counts = db.execute(f"""
+        WITH issues AS (
+            SELECT processor_system, event_id, true AS bad_amount, false AS bad_date
+            FROM {amount_rows} WHERE {NOT_RECORDED}
+            UNION ALL
+            SELECT processor_system, event_id, false, true FROM {date_rows}
+        ), events AS (
+            SELECT processor_system, event_id, bool_or(bad_amount) AS bad_amount,
+                   bool_or(bad_date) AS bad_date
+            FROM issues GROUP BY processor_system, event_id
+        )
+        SELECT (SELECT count(*) FROM {date_rows}), count(*) FILTER (WHERE bad_date),
+               count(*) FILTER (WHERE bad_amount AND bad_date), count(*)
+        FROM events
+    """).fetchone()
+    rules = ("invalid_effective_timestamp_capture_rows", "invalid_effective_timestamp_capture_events",
+             "capture_events_with_both_issues", "capture_events_with_either_issue")
+    for rule, count in zip(rules, counts):
+        writer.writerow([scope, "processor_events", rule, count])
+
+
 def processor_details(db, writer, scope, table, history=None):
     rows = db.execute(f"""
         SELECT count(DISTINCT (processor_system, event_id)) FILTER (WHERE {NOT_RECORDED})
@@ -188,7 +210,7 @@ def full_release(db, writer):
             table = f"({delivered(source, 'effective_at', cutoff=False)})"
             extra = {
                 "not_recorded_capture_rows": NOT_RECORDED,
-                "effective_after_delivery_rows": FUTURE,
+                "valid_effective_after_delivery_rows": FUTURE,
                 "orphan_reversal_rows": f"event_type = 'REVERSAL' AND ({orphan(source)})",
             }
         elif source == "refund_events":
@@ -198,6 +220,9 @@ def full_release(db, writer):
         db, writer, "full_release", f"({delivered('processor_events', 'effective_at', cutoff=False)})",
         source_csv("processor_events"),
     )
+    processor = source_csv("processor_events")
+    bad_dates = f"(SELECT * FROM {processor} WHERE event_type = 'CAPTURE' AND {utc('effective_at')} IS NULL)"
+    capture_issues(db, writer, "full_release", processor, bad_dates)
     db.execute("DROP TABLE captures")
 
 
@@ -281,7 +306,7 @@ def snapshot(db, writer, scope, day, cutoff):
               AND ({utc('s.effective_at')} IS NULL OR NOT coalesce({valid_version()}, false))
               AND {payment_day} = $day::DATE
         """, {**params, "day": day}).fetchone()
-        for rule, count in zip(("delivered_invalid_effective_rows", "eligible_time_invalid_version_rows"), pre_eligibility):
+        for rule, count in zip(("delivered_invalid_effective_timestamp_rows", "eligible_time_invalid_version_rows"), pre_eligibility):
             writer.writerow([scope, source, rule, count])
         db.execute(f"""
             CREATE TEMP TABLE day_facts AS
@@ -295,7 +320,7 @@ def snapshot(db, writer, scope, day, cutoff):
         if source == "processor_events":
             extra = {
                 "not_recorded_capture_rows": NOT_RECORDED,
-                "effective_after_delivery_rows": FUTURE,
+                "valid_effective_after_delivery_rows": FUTURE,
                 "orphan_reversal_rows": f"event_type = 'REVERSAL' AND ({orphan(source)})",
             }
         elif source == "refund_events":
@@ -305,6 +330,17 @@ def snapshot(db, writer, scope, day, cutoff):
         metrics(db, writer, scope, source, "day_facts", extra)
         if source == "processor_events":
             processor_details(db, writer, scope, "day_facts")
+            db.execute(f"""
+                CREATE TEMP TABLE day_bad_capture_dates AS
+                SELECT s.processor_system, s.event_id
+                FROM ({delivered(source, 'effective_at', cutoff=False)}) s
+                JOIN mapping m ON m.from_system = s.processor_system
+                              AND m.from_reference = s.processor_reference
+                WHERE m.payment_day = $day::DATE AND s.delivery_time <= $cutoff::TIMESTAMPTZ
+                  AND s.event_type = 'CAPTURE' AND {utc('s.effective_at')} IS NULL
+            """, {**params, "day": day})
+            capture_issues(db, writer, scope, "day_facts", "day_bad_capture_dates")
+            db.execute("DROP TABLE day_bad_capture_dates")
             superseded = db.execute(f"""
                 SELECT count(DISTINCT (e.processor_system, e.event_id))
                 FROM ({delivered('processor_events', 'effective_at')}) e

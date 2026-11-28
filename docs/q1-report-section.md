@@ -2,7 +2,21 @@
 
 For the 31 January 2026 close, the payment grain is one gateway attempt, identified by `(gateway_system, gateway_reference)`. Reference mappings connect processor and provider references to that key through `(from_system, from_reference)`. Processor events, refunds and settlement postings use their issuing system and business identifier, with versions tracked separately. Delivery manifests establish when each source record became available, and effective-dated terminal assignments identify the acquiring bank at the request time.
 
-**Table 1. Raw gateway-to-reference-mapping join on system and reference, Group F full release**
+**Table 1. Source grain and scoped keys**
+
+| Source | Row grain | Scoped key used in validation  |
+| --- | --- | ---  |
+| Gateway requests | One delivered payment-attempt record | gateway_system, gateway_reference  |
+| Processor events | One delivered version of a processor event | processor_system, event_id, version  |
+| Refund events | One delivered version of a refund fact | processor_system, refund_id, version  |
+| Settlement lines | One delivered version of a provider posting | provider_system, posting_id, version  |
+| Reference mappings | One delivered version of a cross-system mapping | mapping_system, mapping_id, version  |
+| Terminal assignments | One effective-dated terminal assignment | terminal_system, assignment_id  |
+| Delivery manifests | One source delivery declaration | source_table, delivery_id  |
+| Merchant campaigns | One merchant campaign | merchant_system, campaign_id  |
+| Terminal service tickets | One maintenance ticket | terminal_system, ticket_id  |
+
+**Table 2. Raw gateway-to-reference-mapping join on system and reference, Group F full release**
 
 | Stage | Rows | Distinct gateway keys |
 | --- | ---: | ---: |

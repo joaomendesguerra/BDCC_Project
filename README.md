@@ -62,3 +62,18 @@ docker run --rm --user "$(id -u):$(id -g)" \
 ```
 
 The output files are `delivery_counts.csv` and `capture_conflict.csv`. Delivery counts use raw rows, including replays. The conflict extract may be empty if the input has no qualifying capture conflict.
+
+### Source rule checks by payment day
+
+Build the linkage image as above, then run the rule checks with the payment day and both UTC cutoffs supplied explicitly:
+
+```bash
+mkdir -p q1-output/dq-full_F
+docker run --rm --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,size=4g,mode=1777 \
+  --mount "type=bind,source=$PWD/data/full_F,target=/input,readonly" \
+  --mount "type=bind,source=$PWD/q1-output/dq-full_F,target=/output" \
+  --entrypoint python bdcc-q1-linkage /app/data_quality.py \
+  --day 2026-01-31 --c1 2026-02-01T08:00:00Z --c2 2026-02-02T08:00:00Z
+```
+
+The output is `data_quality_checks.csv`. The temporary mount provides scratch space for DuckDB in the validation container. Each count is scoped to the raw extract or to the specified payment day at a cutoff. To reproduce the development evidence, substitute `data/development_F` and use a separate output directory.

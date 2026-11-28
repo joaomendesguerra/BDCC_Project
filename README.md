@@ -33,3 +33,18 @@ bash validation/run_validation.sh data/full_F q1-output/full_F
 If you download the archive in your browser, save it as `data/full_F.zip` and run the last two commands. If the CSV files are already extracted, pass their directory directly to the validation script.
 
 The validator mounts the input read-only and writes `validation_report.json` and `join_cardinality.csv` to the specified output directory. It uses temporary on-disk SQLite storage and keeps identifiers as text. See [Q1 findings](docs/q1.md) for the source roles, key definitions and interpretation.
+
+### Reference linkage at C1 and C2
+
+With the full CSV files extracted to `data/full_F/`, run the cutoff linkage check:
+
+```bash
+mkdir -p q1-output/linkage-full
+docker build -f validation/Dockerfile.linkage -t bdcc-q1-linkage validation
+docker run --rm --user "$(id -u):$(id -g)" \
+  --mount "type=bind,source=$PWD/data/full_F,target=/input,readonly" \
+  --mount "type=bind,source=$PWD/q1-output/linkage-full,target=/output" \
+  bdcc-q1-linkage
+```
+
+The output is `q1-output/linkage-full/cutoff_linkage.csv`. Substitute the development input and a separate output directory to reproduce the development evidence.

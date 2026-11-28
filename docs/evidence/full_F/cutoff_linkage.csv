@@ -1,0 +1,7 @@
+cutoff,cutoff_utc,source,distinct_references,linked,no_mapping,gateway_unavailable,ambiguous,mapping_conflict,blank_reference
+C1,2026-02-01T08:00:00Z,processor_events,2500000,2500000,0,0,0,0,0
+C1,2026-02-01T08:00:00Z,refund_events,288218,288218,0,0,0,0,0
+C1,2026-02-01T08:00:00Z,settlement_lines,2214214,2168921,45293,0,0,0,0
+C2,2026-02-02T08:00:00Z,processor_events,2500000,2500000,0,0,0,0,0
+C2,2026-02-02T08:00:00Z,refund_events,288218,288218,0,0,0,0,0
+C2,2026-02-02T08:00:00Z,settlement_lines,2312389,2288392,23997,0,0,0,0

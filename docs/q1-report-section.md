@@ -26,6 +26,8 @@ For the 31 January 2026 close, the payment grain is one gateway attempt, identif
 
 Every gateway key matched in the raw full-release join. The output doubled the gateway row count because multiple mappings can target the same payment and the inputs contain repeated keys. Before attributing amounts, resolve eligible mappings for each source reference and check that they point to a unique gateway key at the reporting cutoff.
 
+The cutoff check applied delivery time, effective time and highest-version selection. All eligible processor and refund references linked uniquely at C1 and C2. Settlement references without a mapping fell from 45,293 of 2,214,214 at C1 to 23,997 of 2,312,389 at C2. No eligible reference pointed to multiple gateway keys. These counts cover the full eligible history at each cutoff. Carry unmapped settlement records forward as source-only cases. [Cutoff linkage evidence](evidence/full_F/cutoff_linkage.csv)
+
 Terminal service tickets were excluded from financial reconciliation. Joining them on scoped terminal increased 2,524,750 gateway rows to 15,148,500 rows while retaining the same 5,000 distinct terminal keys. Ticket records describe maintenance activity and carry neither a payment key nor a financial amount.
 
 The Docker validation of all nine full-release files found no blank key components, invalid versions or missing source-manifest links. There were 24,750 repeated gateway keys with identical business payloads. Of 31,711 repeated processor event-version keys, 9,649 had conflicting payloads. For each cutoff, count identical replays once and flag eligible conflicts before using processor amounts.

@@ -32,4 +32,6 @@ Terminal service tickets were excluded from financial reconciliation. Joining th
 
 The Docker validation of all nine full-release files found no blank key components, invalid versions or missing source-manifest links. There were 24,750 repeated gateway keys with identical business payloads. Of 31,711 repeated processor event-version keys, 9,649 had conflicting payloads. For each cutoff, count identical replays once and flag eligible conflicts before using processor amounts.
 
+All 830 full-release deliveries matched their declared row counts, including replay rows. A traceable example of a payload conflict is capture `(PR06, E000002968C1, 1)` for gateway payment `(GW06, 000002968)`. Both rows were available before C1 and report EUR 304.88 and EUR 305.63 respectively. Choosing either amount would change gross expected captures by EUR 0.75 relative to the other. Quarantine the event and retain both source row IDs. [Delivery evidence](evidence/full_F/delivery_counts.csv) · [Capture conflict evidence](evidence/full_F/capture_conflict.csv)
+
 Evidence is available in the [full-release validation report](evidence/full_F/validation_report.json) and [join cardinality table](evidence/full_F/join_cardinality.csv).

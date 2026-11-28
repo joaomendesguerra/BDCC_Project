@@ -48,3 +48,17 @@ docker run --rm --user "$(id -u):$(id -g)" \
 ```
 
 The output is `q1-output/linkage-full/cutoff_linkage.csv`. Substitute the development input and a separate output directory to reproduce the development evidence.
+
+### Delivery completeness and capture conflicts
+
+Use the same Docker image to compare observed and declared row counts for each source delivery and extract one traceable C2 capture conflict:
+
+```bash
+mkdir -p q1-output/quality-full
+docker run --rm --user "$(id -u):$(id -g)" \
+  --mount "type=bind,source=$PWD/data/full_F,target=/input,readonly" \
+  --mount "type=bind,source=$PWD/q1-output/quality-full,target=/output" \
+  --entrypoint python bdcc-q1-linkage /app/delivery_quality.py
+```
+
+The output files are `delivery_counts.csv` and `capture_conflict.csv`. Delivery counts use raw rows, including replays. The conflict extract may be empty if the input has no qualifying capture conflict.

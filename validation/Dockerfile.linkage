@@ -4,6 +4,6 @@ RUN --mount=type=secret,id=pip_ca \
     pip install --no-cache-dir duckdb==1.4.4
 WORKDIR /app
 RUN chmod 755 /app
-COPY --chmod=644 cutoff_linkage.py /app/cutoff_linkage.py
+COPY --chmod=644 cutoff_linkage.py delivery_quality.py /app/
 WORKDIR /tmp
 ENTRYPOINT ["python", "/app/cutoff_linkage.py", "/output/cutoff_linkage.csv"]

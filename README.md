@@ -1,5 +1,18 @@
 # BDCC Project — Group F
 
+## Repository structure
+
+| Location | Contents |
+| --- | --- |
+| [`validation/`](validation/) | Dockerfile, validator and run script |
+| [`docs/q1.md`](docs/q1.md) | Source inventory, scoped keys and Q1 findings |
+| [`docs/q1-report-section.md`](docs/q1-report-section.md) | Q1 section for the group report |
+| [`docs/evidence/`](docs/evidence/) | Committed validation reports and join counts for both datasets |
+| [`DATA_DICT.xlsx`](DATA_DICT.xlsx) and [`development_F.zip`](development_F.zip) | Data dictionary and development extract |
+| [Group F data release](https://github.com/joaomendesguerra/BDCC_Project/releases/tag/group-f-data) | Full dataset archive |
+
+Keep downloaded and extracted data in `data/` and local validation runs in `q1-output/`. Git ignores both directories.
+
 ## Q1 source validation
 
 With Docker running, extract the development data and generate the Q1 evidence:

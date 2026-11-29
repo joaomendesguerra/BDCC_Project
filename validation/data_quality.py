@@ -6,6 +6,8 @@ from datetime import date, datetime, timezone
 
 import duckdb
 
+from paths import OUTPUT, csv_relation
+
 # Optional fields may be blank, but a supplied value still has to parse.
 TIMESTAMPS = {
     "delivery_manifests": ("delivered_at",),
@@ -43,7 +45,7 @@ REFERENCES = {
 
 
 def source_csv(source):
-    return f"read_csv('/input/{source}.csv', all_varchar=true)"
+    return csv_relation(source)
 
 
 def integer(column, signed=False):
@@ -372,7 +374,7 @@ def main():
             FROM {source_csv('delivery_manifests')}
             GROUP BY source_table, delivery_id
         """)
-        with open("/output/data_quality_checks.csv", "w", newline="", encoding="utf-8") as file:
+        with open(OUTPUT / "data_quality_checks.csv", "w", newline="", encoding="utf-8") as file:
             writer = csv.writer(file, lineterminator="\n")
             writer.writerow(("scope", "source", "check", "count"))
             full_release(db, writer)

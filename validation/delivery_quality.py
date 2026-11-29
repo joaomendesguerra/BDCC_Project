@@ -1,8 +1,9 @@
 """Reconcile delivery declarations and export one traceable capture conflict."""
 
-from pathlib import Path
 
 import duckdb
+
+from paths import OUTPUT, csv_relation, sql_path
 
 from cutoff_linkage import CUTOFFS, eligible
 
@@ -18,7 +19,7 @@ def delivery_counts(db, output):
         db.execute(f"""
             INSERT INTO observed
             SELECT '{source}', delivery_id, count(*)
-            FROM read_csv('/input/{source}.csv', all_varchar=true)
+            FROM {csv_relation(source)}
             GROUP BY delivery_id
         """)
     db.execute(f"""
@@ -42,7 +43,7 @@ def delivery_counts(db, output):
                    END AS status
             FROM declared FULL JOIN observed USING (source_table, delivery_id)
             ORDER BY source_table, delivery_id
-        ) TO '{output / "delivery_counts.csv"}' (HEADER, DELIMITER ',')
+        ) TO {sql_path(output / 'delivery_counts.csv')} (HEADER, DELIMITER ',')
     """)
 
 
@@ -51,7 +52,7 @@ def capture_conflict(db, output):
         CREATE TEMP TABLE capture_conflict AS
         WITH possible_conflicts AS (
             SELECT processor_system, event_id
-            FROM read_csv('/input/processor_events.csv', all_varchar=true)
+            FROM {csv_relation('processor_events')}
             WHERE event_type = 'CAPTURE' AND effective_at LIKE '2026-01-31%'
             GROUP BY processor_system, event_id, version
             HAVING count(DISTINCT amount_minor) > 1
@@ -88,16 +89,16 @@ def capture_conflict(db, output):
     db.execute(f"""
         COPY (
             SELECT * FROM capture_conflict ORDER BY delivered_at, source_row_id
-        ) TO '{output / "capture_conflict.csv"}' (HEADER, DELIMITER ',')
+        ) TO {sql_path(output / 'capture_conflict.csv')} (HEADER, DELIMITER ',')
     """)
 
 
 def main():
-    output = Path("/output")
+    output = OUTPUT
     with duckdb.connect(config={"memory_limit": "2GB", "threads": "2"}) as db:
-        db.execute("""
+        db.execute(f"""
             CREATE TEMP TABLE manifest AS
-            SELECT * FROM read_csv('/input/delivery_manifests.csv', all_varchar=true)
+            SELECT * FROM {csv_relation('delivery_manifests')}
         """)
         db.execute("""
             CREATE TEMP TABLE observed (source_table VARCHAR, delivery_id VARCHAR, observed_rows BIGINT)

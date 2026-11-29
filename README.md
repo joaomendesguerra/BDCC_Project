@@ -13,6 +13,28 @@
 
 Git ignores the downloaded full archive and extracted CSV directories in `data/`, as well as local validation runs in `q1-output/`.
 
+## Combined Q1 validation
+
+With Python 3.12 and DuckDB installed, run the existing Group F checks in sequence:
+
+```bash
+python -m pip install duckdb==1.4.4
+unzip -n data/development_F.zip 'development_F/*.csv' -d data
+python validation/run_all.py data/development_F q1-output/development-run
+```
+
+Use `data/full_F` as the input directory for the full release and choose a separate empty output directory. The profiler uses SQLite temporary storage. Set `TMPDIR` to a directory with sufficient space for the full release. The remaining checks use DuckDB.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Completed with no rule violations |
+| `1` | Completed with rule violations. All outputs are available. |
+| `2` | A required CSV is missing or has an invalid header |
+| `3` | The output directory is non-empty or a run already holds it |
+| `4` | A check or the runner failed before validation completed |
+
+`run_record.json` records the run name, status, UTC time, Git commit, per-source row counts, per-check violation counts and streaming SHA-256 hashes of the CSV inputs. An input-error record lists the missing or invalid inputs and hashes for files that were present. Failed checks print a diagnostic. Use a fresh output location after a partial run.
+
 ## Q1 source validation
 
 With Docker running, extract the development data and generate the Q1 evidence:

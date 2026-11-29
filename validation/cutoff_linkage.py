@@ -4,6 +4,8 @@ import sys
 
 import duckdb
 
+from paths import csv_relation
+
 CUTOFFS = {"C1": "2026-02-01T08:00:00Z", "C2": "2026-02-02T08:00:00Z"}
 FACTS = {
     "processor_events": ("processor_system", "event_id", "processor_reference"),
@@ -15,7 +17,7 @@ FACTS = {
 def eligible(source, effective_column):
     return f"""
         SELECT s.*
-        FROM read_csv('/input/{source}.csv', all_varchar=true) s
+        FROM {csv_relation(source)} s
         WHERE EXISTS (
             SELECT 1 FROM manifest m
             WHERE m.source_table = '{source}' AND m.delivery_id = s.delivery_id
@@ -95,9 +97,9 @@ def main(output):
     import csv
 
     with duckdb.connect(config={"memory_limit": "2GB", "threads": "2"}) as db:
-        db.execute("""
+        db.execute(f"""
             CREATE TEMP TABLE manifest AS
-            SELECT * FROM read_csv('/input/delivery_manifests.csv', all_varchar=true)
+            SELECT * FROM {csv_relation('delivery_manifests')}
         """)
         with open(output, "w", newline="", encoding="utf-8") as file:
             writer = csv.writer(file, lineterminator="\n")

@@ -1,0 +1,2 @@
+replay_collapsed_rows,distinct_payment_keys,assigned_rows,assigned_payment_keys,rows_with_active_campaigns,scoped_campaign_join_rows,merchant_id_only_join_rows
+10000,10000,10000,10000,10000,30000,150000

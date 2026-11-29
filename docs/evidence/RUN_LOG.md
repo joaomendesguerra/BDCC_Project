@@ -1929,3 +1929,54 @@ Exit observed: 1
 + jq -er --arg expected 91addd4b22375b60562e2a1adaff9cd19937f89d '.git_commit | select(. == $expected)' ../moodle-verify/supplied/run_record.json
 91addd4b22375b60562e2a1adaff9cd19937f89d
 ```
+
+## Campaign source exclusion
+
+Campaign counts ran on both real extracts with DuckDB.
+
+```text
+++ realpath ../deps
++ export PYTHONPATH=/dev/shm/bdcc-validator.Wdbf8Y/deps
++ PYTHONPATH=/dev/shm/bdcc-validator.Wdbf8Y/deps
++ date -u +%FT%TZ
+2026-11-29T03:37:08Z
++ git rev-parse HEAD
+a1ed67cbbea7c9ead98d9e973e0c4f72ef739672
++ for dataset in development_F full_F
++ '[' development_F = full_F ']'
+++ realpath ../repo/data/development_F
++ dir=/dev/shm/bdcc-validator.Wdbf8Y/repo/data/development_F
++ sha256sum validation/campaign_exclusion.py /dev/shm/bdcc-validator.Wdbf8Y/repo/data/development_F/gateway_requests.csv /dev/shm/bdcc-validator.Wdbf8Y/repo/data/development_F/terminal_assignments.csv /dev/shm/bdcc-validator.Wdbf8Y/repo/data/development_F/merchant_campaigns.csv
+2baef3f6e24456e6d25060ddea4c2cda127e9327a323089abed2754d5a24611e  validation/campaign_exclusion.py
+6a7e2885712dea2bcab089cfaeaffc780d21c2b376bf5a1e7b43d2e466035af0  /dev/shm/bdcc-validator.Wdbf8Y/repo/data/development_F/gateway_requests.csv
+d05549c1ac1b63d794198e3b94798b46303ac1580bd1eee71d10d46de717b1e9  /dev/shm/bdcc-validator.Wdbf8Y/repo/data/development_F/terminal_assignments.csv
+186c484e7fe9588e98cbdf5b18cc3d018e5faea855aa8e23909c3df4f675529a  /dev/shm/bdcc-validator.Wdbf8Y/repo/data/development_F/merchant_campaigns.csv
++ python validation/campaign_exclusion.py /dev/shm/bdcc-validator.Wdbf8Y/repo/data/development_F q1-output/development_F/campaign_join.csv
+Scoped campaign fan-out: 3.00x among matched payment rows
+Merchant-ID-only pairs per attributed row: 15.00x
++ echo 'Exit: 0'
+Exit: 0
++ cat q1-output/development_F/campaign_join.csv
+replay_collapsed_rows,distinct_payment_keys,assigned_rows,assigned_payment_keys,rows_with_active_campaigns,scoped_campaign_join_rows,merchant_id_only_join_rows
+10000,10000,10000,10000,10000,30000,150000
++ for dataset in development_F full_F
++ '[' full_F = full_F ']'
++ dir=/workspace/work/bdcc/data/full_F
++ sha256sum validation/campaign_exclusion.py /workspace/work/bdcc/data/full_F/gateway_requests.csv /workspace/work/bdcc/data/full_F/terminal_assignments.csv /workspace/work/bdcc/data/full_F/merchant_campaigns.csv
+2baef3f6e24456e6d25060ddea4c2cda127e9327a323089abed2754d5a24611e  validation/campaign_exclusion.py
+760484d4478c79959944e953e14b4681a0b2221402f44e320a233b2cc2038554  /workspace/work/bdcc/data/full_F/gateway_requests.csv
+d05549c1ac1b63d794198e3b94798b46303ac1580bd1eee71d10d46de717b1e9  /workspace/work/bdcc/data/full_F/terminal_assignments.csv
+186c484e7fe9588e98cbdf5b18cc3d018e5faea855aa8e23909c3df4f675529a  /workspace/work/bdcc/data/full_F/merchant_campaigns.csv
++ python validation/campaign_exclusion.py /workspace/work/bdcc/data/full_F q1-output/full_F/campaign_join.csv
+Scoped campaign fan-out: 3.00x among matched payment rows
+Merchant-ID-only pairs per attributed row: 15.00x
++ echo 'Exit: 0'
+Exit: 0
++ cat q1-output/full_F/campaign_join.csv
+replay_collapsed_rows,distinct_payment_keys,assigned_rows,assigned_payment_keys,rows_with_active_campaigns,scoped_campaign_join_rows,merchant_id_only_join_rows
+2500000,2500000,2500000,2500000,2500000,7500000,37500000
+```
+
+```text
+455 docs/q1-report-section.md
+```

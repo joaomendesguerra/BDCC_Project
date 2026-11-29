@@ -1880,3 +1880,52 @@ reference_only (23496, 11454, 9372, 12021)
 + echo 'Direct join comparison exit: 0'
 Direct join comparison exit: 0
 ```
+
+## Source archive reproducibility
+
+The development extract ran successfully from a copy of `validation/` outside the Git checkout. Both runs completed with the rule-violation status and produced a run record.
+
+```text
+++ realpath ../deps
++ export PYTHONPATH=/dev/shm/bdcc-validator.Wdbf8Y/deps
++ PYTHONPATH=/dev/shm/bdcc-validator.Wdbf8Y/deps
+++ realpath ../scratch
++ export TMPDIR=/dev/shm/bdcc-validator.Wdbf8Y/scratch
++ TMPDIR=/dev/shm/bdcc-validator.Wdbf8Y/scratch
+++ realpath ../repo/data/development_F
++ input=/dev/shm/bdcc-validator.Wdbf8Y/repo/data/development_F
++ for mode in unknown supplied
++ status=0
++ '[' unknown = unknown ']'
++ env -u GIT_COMMIT python ../moodle-verify/validation/run_all.py /dev/shm/bdcc-validator.Wdbf8Y/repo/data/development_F ../moodle-verify/unknown
+Running profile.py
+Running delivery_quality.py
+Running cutoff_linkage.py
+Running data_quality.py
+VIOLATIONS: /dev/shm/bdcc-validator.Wdbf8Y/moodle-verify/unknown/run_record.json
++ status=1
++ expected=unknown
++ printf 'Exit observed: %s\n' 1
+Exit observed: 1
++ test 1 -eq 1
++ jq -er --arg expected unknown '.git_commit | select(. == $expected)' ../moodle-verify/unknown/run_record.json
+unknown
++ for mode in unknown supplied
++ status=0
++ '[' supplied = unknown ']'
+++ git rev-parse HEAD
++ expected=91addd4b22375b60562e2a1adaff9cd19937f89d
++ GIT_COMMIT=91addd4b22375b60562e2a1adaff9cd19937f89d
++ python ../moodle-verify/validation/run_all.py /dev/shm/bdcc-validator.Wdbf8Y/repo/data/development_F ../moodle-verify/supplied
+Running profile.py
+Running delivery_quality.py
+Running cutoff_linkage.py
+Running data_quality.py
+VIOLATIONS: /dev/shm/bdcc-validator.Wdbf8Y/moodle-verify/supplied/run_record.json
++ status=1
++ printf 'Exit observed: %s\n' 1
+Exit observed: 1
++ test 1 -eq 1
++ jq -er --arg expected 91addd4b22375b60562e2a1adaff9cd19937f89d '.git_commit | select(. == $expected)' ../moodle-verify/supplied/run_record.json
+91addd4b22375b60562e2a1adaff9cd19937f89d
+```

@@ -9,7 +9,6 @@
 | [`docs/q1-report-section.md`](docs/q1-report-section.md) | Q1 section for the group report |
 | [`docs/evidence/`](docs/evidence/) | Committed validation reports and join counts for both datasets |
 | [`data/`](data/) | Data dictionary, development archive and local download location for the full archive |
-| [Group F data release](https://github.com/joaomendesguerra/BDCC_Project/releases/tag/group-f-data) | Full dataset archive |
 
 Git ignores the downloaded full archive and extracted CSV directories in `data/`, as well as local validation runs in `q1-output/`.
 
@@ -23,7 +22,17 @@ unzip -n data/development_F.zip 'development_F/*.csv' -d data
 python validation/run_all.py data/development_F q1-output/development-run
 ```
 
-Use `data/full_F` as the input directory for the full release and choose a separate empty output directory. The profiler uses SQLite temporary storage. Set `TMPDIR` to a directory with sufficient space for the full release. The remaining checks use DuckDB.
+Place the extracted Group F CSV files supplied through the course in `data/full_F/`. Use a separate empty output directory for each run. The submitted code works with a Moodle ZIP or GitHub source archive. The run record uses the checkout SHA when Git metadata is available, then `GIT_COMMIT` if supplied, and otherwise records `unknown`.
+
+The full-release SQLite profiler needs several gigabytes of scratch space. Allow at least 4 GiB free for scratch in addition to the extracted input files and output directory. For a native run, choose a writable temporary directory on a volume with enough space and set `TMPDIR`:
+
+```bash
+mkdir -p /path/to/large-volume/bdcc-scratch
+df -h /path/to/large-volume/bdcc-scratch
+TMPDIR=/path/to/large-volume/bdcc-scratch python validation/run_all.py data/full_F q1-output/full-run
+```
+
+The remaining checks use DuckDB.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -37,22 +46,20 @@ Use `data/full_F` as the input directory for the full release and choose a separ
 
 ## Q1 source validation
 
-With Docker running, extract the development data and generate the Q1 evidence:
+The Docker script runs the source profiler. Use the combined Python command above to generate the full set of outputs. With Docker running, extract the development data and run the profiler:
 
 ```bash
 unzip -n data/development_F.zip 'development_F/*.csv' -d data
 bash validation/run_validation.sh data/development_F q1-output/development_F
 ```
 
-Download `full_F.zip` from the [private Group F data release](https://github.com/joaomendesguerra/BDCC_Project/releases/tag/group-f-data). With an authenticated GitHub CLI and repository access, you can download it from the terminal:
+For the full release, use the course CSV files placed in `data/full_F/`:
 
 ```bash
-gh release download group-f-data --repo joaomendesguerra/BDCC_Project --pattern full_F.zip --dir data
-unzip -n data/full_F.zip 'full_F/*.csv' -d data
 bash validation/run_validation.sh data/full_F q1-output/full_F
 ```
 
-If you download the archive in your browser, save it as `data/full_F.zip` and run the last two commands. If the CSV files are already extracted, pass their directory directly to the validation script.
+Allow sufficient space in Docker's storage for the profiler's temporary files.
 
 The validator mounts the input read-only and writes `validation_report.json` and `join_cardinality.csv` to the specified output directory. It uses temporary on-disk SQLite storage and keeps identifiers as text. See [Q1 findings](docs/q1.md) for the source roles, key definitions and interpretation.
 

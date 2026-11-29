@@ -60,6 +60,19 @@ def summaries(output):
     return {source: entry["rows"] for source, entry in profile.items()}, dict(sorted(violations.items()))
 
 
+def git_commit():
+    try:
+        commit = subprocess.check_output(
+            ["git", "-C", str(HERE), "rev-parse", "HEAD"],
+            text=True, stderr=subprocess.DEVNULL,
+        ).strip()
+        if commit:
+            return commit
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return os.environ.get("GIT_COMMIT") or "unknown"
+
+
 def run(args, output):
     timestamp = datetime.now(timezone.utc).isoformat()
     hashes, problems = inspect_inputs(args.input)
@@ -67,9 +80,7 @@ def run(args, output):
         "run_name": output.name,
         "status": "INPUT_ERROR",
         "timestamp_utc": timestamp,
-        "git_commit": subprocess.check_output(
-            ["git", "-C", str(HERE), "rev-parse", "HEAD"], text=True
-        ).strip(),
+        "git_commit": git_commit(),
         "source_row_counts": {},
         "violation_counts": {},
         "input_sha256": hashes,

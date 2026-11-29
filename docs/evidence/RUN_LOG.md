@@ -1834,3 +1834,49 @@ full_F: capture_conflict.csv matches published bytes
 Comparison exit: 0
 + exit 0
 ```
+
+## Settlement namespace join verification
+
+The grouped counts were reproduced with a direct join on the development extract. Both commands ran directly with DuckDB. The Docker service remained unavailable.
+
+```text
+++ realpath ../deps
++ export PYTHONPATH=/dev/shm/bdcc-validator.Wdbf8Y/deps
++ PYTHONPATH=/dev/shm/bdcc-validator.Wdbf8Y/deps
++ date -u +%FT%TZ
+2026-11-29T03:29:12Z
++ git rev-parse HEAD
+3bca59a9c41f061214dabe9379fe8f0c2ede9da7
++ sha256sum validation/join_namespace.py /workspace/work/bdcc/data/full_F/settlement_lines.csv /workspace/work/bdcc/data/full_F/reference_mappings.csv
+e1ffdec4766f550fc35a4b37c1d53ded4c164333b8777a199975fcf3664131db  validation/join_namespace.py
+5de241ec4b7f12eef852233616fa73a845678c29e1815bb72727dcd83bc2100f  /workspace/work/bdcc/data/full_F/settlement_lines.csv
+e1a0e83dacb7799c813e32d1cbe3cc9e20ff698ecd11ba2a8374d96e6daa8cef  /workspace/work/bdcc/data/full_F/reference_mappings.csv
++ python validation/join_namespace.py /workspace/work/bdcc/data/full_F q1-output/full_F/namespace_join.csv
++ echo 'Exit: 0'
+Exit: 0
++ cat q1-output/full_F/namespace_join.csv
+stage,rows,distinct_posting_keys,distinct_gateway_keys,cross_namespace_pairs
+settlement_input,2892240,2864519,,
+mapping_input,5011123,,2500000,
+scoped,2868045,2840522,2312420,0
+reference_only,28939724,2859519,2499995,26071679
+++ realpath ../deps
++ export PYTHONPATH=/dev/shm/bdcc-validator.Wdbf8Y/deps
++ PYTHONPATH=/dev/shm/bdcc-validator.Wdbf8Y/deps
+++ realpath ../repo/data/development_F
++ input=/dev/shm/bdcc-validator.Wdbf8Y/repo/data/development_F
++ python validation/join_namespace.py /dev/shm/bdcc-validator.Wdbf8Y/repo/data/development_F q1-output/development_F/namespace_join.csv
++ echo 'Exit: 0'
+Exit: 0
++ cat q1-output/development_F/namespace_join.csv
+stage,rows,distinct_posting_keys,distinct_gateway_keys,cross_namespace_pairs
+settlement_input,11600,11494,,
+mapping_input,20012,,10000,
+scoped,11475,11369,9276,0
+reference_only,23496,11454,9372,12021
++ python - /dev/shm/bdcc-validator.Wdbf8Y/repo/data/development_F
+scoped (11475, 11369, 9276, 0)
+reference_only (23496, 11454, 9372, 12021)
++ echo 'Direct join comparison exit: 0'
+Direct join comparison exit: 0
+```

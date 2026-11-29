@@ -1,0 +1,5 @@
+stage,rows,distinct_posting_keys,distinct_gateway_keys,cross_namespace_pairs
+settlement_input,2892240,2864519,,
+mapping_input,5011123,,2500000,
+scoped,2868045,2840522,2312420,0
+reference_only,28939724,2859519,2499995,26071679

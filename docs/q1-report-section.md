@@ -16,15 +16,16 @@ For the 31 January 2026 close, the payment grain is one gateway attempt, identif
 | Merchant campaigns | One merchant campaign | merchant_system, campaign_id  |
 | Terminal service tickets | One maintenance ticket | terminal_system, ticket_id  |
 
-**Table 2. Raw gateway-to-reference-mapping join on system and reference, Group F full release**
+**Table 2. Raw settlement-to-mapping inner joins, Group F full release**
 
-| Stage | Rows | Distinct gateway keys |
-| --- | ---: | ---: |
-| Gateway requests before join | 2,524,750 | 2,500,000 |
-| Reference mappings before join | 5,011,123 | 2,500,000 |
-| Gateway left join to reference mappings | 5,060,727 | 2,500,000 |
+| Stage | Rows | Distinct posting keys | Distinct gateway keys |
+| --- | ---: | ---: | ---: |
+| Settlement input | 2,892,240 | 2,864,519 | — |
+| Mapping input | 5,011,123 | — | 2,500,000 |
+| Join on system and reference | 2,868,045 | 2,840,522 | 2,312,420 |
+| Join on reference only | 28,939,724 | 2,859,519 | 2,499,995 |
 
-Every gateway key matched in the raw full-release join. The output doubled the gateway row count because multiple mappings can target the same payment and the inputs contain repeated keys. Before attributing amounts, resolve eligible mappings for each source reference and check that they point to a unique gateway key at the reporting cutoff.
+Dropping the namespace produces 26,071,679 cross-system pairs. This represents 90.09% of the reference-only result and can attribute a posting to the wrong payment. Use the scoped source key and resolve eligible mapping versions before assigning amounts. These raw counts include replays and versions. [Namespace join evidence](evidence/full_F/namespace_join.csv)
 
 The cutoff check applied delivery time, effective time and highest-version selection. All eligible processor and refund references linked uniquely at C1 and C2. Settlement references without a mapping fell from 45,293 of 2,214,214 at C1 to 23,997 of 2,312,389 at C2. No eligible reference pointed to multiple gateway keys. These counts cover the full eligible history at each cutoff. Carry unmapped settlement records forward as source-only cases. [Cutoff linkage evidence](evidence/full_F/cutoff_linkage.csv)
 
@@ -36,4 +37,4 @@ All 830 full-release deliveries matched their declared row counts, including rep
 
 For D at each cutoff, 1,145 capture events retained a `not_recorded` amount, and 1,179 capture event-version keys had conflicting amounts. The invalid effective timestamp affected 9,777 CAPTURE rows in the full release, including 1,238 delivered rows attributable to D at each cutoff. These rows cannot be effective at C1 or C2. The amount and date defects had zero event overlap and affected 2,367 distinct D events at each cutoff. Keep these cases visible for investigation and hold affected closes with unresolved capture amount or version issues. [Source rule checks](evidence/full_F/data_quality_checks.csv)
 
-Evidence is available in the [full-release validation report](evidence/full_F/validation_report.json) and [join cardinality table](evidence/full_F/join_cardinality.csv).
+Evidence is available in the [full-release validation report](evidence/full_F/validation_report.json) and [namespace join table](evidence/full_F/namespace_join.csv).

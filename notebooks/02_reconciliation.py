@@ -1,0 +1,329 @@
+# Databricks notebook source
+# MAGIC %md
+# MAGIC # 02_reconciliation — Q2: esperado vs liquidado
+# MAGIC
+# MAGIC Constrói, para **um cutoff**, a tabela `<tag>_reconciliation` (uma linha por cutoff, pagamento e moeda)
+# MAGIC e a tabela `<tag>_daily_close` (totais por cutoff, dia, banco e moeda).
+# MAGIC Correr duas vezes por dataset: C1 (`2026-02-01T08:00:00Z`) e C2 (`2026-02-02T08:00:00Z`).
+# MAGIC
+# MAGIC Regras (Finance's Close Policy + evidência da Q1 em `docs/q1.md`):
+# MAGIC 1. Só entra o que foi entregue (manifest) **e** está efetivo até ao cutoff.
+# MAGIC 2. Chaves sempre com o sistema emissor.
+# MAGIC 3. Um replay conta uma vez.
+# MAGIC 4. Versão mais alta disponível; conteúdos diferentes na mesma versão = conflito (`dq_issue`).
+# MAGIC 5. Esperado = capturas − reversões efetivas − refunds concluídos.
+# MAGIC 6. Liquidado = soma das postings distintas (sinal já vem do provider).
+# MAGIC 7. Dia = data UTC do pedido; banco = terminal assignment em vigor no pedido.
+# MAGIC 8. Settlement sem mapping = UNLINKED, dia = booking_date, banco = bank_id ou UNKNOWN.
+
+# COMMAND ----------
+
+import re
+
+spark.conf.set("spark.sql.session.timeZone", "UTC")
+
+DEFAULTS = {
+    "dataset_tag": "dev",
+    "payment_day": "2026-01-31",
+    "window_start": "2026-01-25",
+    "cutoff_name": "C1",
+    "cutoff_ts": "2026-02-01T08:00:00Z",
+}
+for k, v in DEFAULTS.items():
+    dbutils.widgets.text(k, v)
+
+TAG = dbutils.widgets.get("dataset_tag")
+D = dbutils.widgets.get("payment_day")
+W0 = dbutils.widgets.get("window_start")
+CUT = dbutils.widgets.get("cutoff_name")
+TS = dbutils.widgets.get("cutoff_ts")
+
+assert TAG in ("dev", "full"), "dataset_tag: dev ou full"
+assert CUT in ("C1", "C2"), "cutoff_name: C1 ou C2"
+assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", D) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", W0)
+assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", TS), "cutoff_ts: AAAA-MM-DDTHH:MM:SSZ"
+
+SCHEMA = "workspace.bdcc_f"
+
+
+def T(src):
+    return f"{SCHEMA}.{TAG}_{src}"
+
+
+def view(name, sql):
+    spark.sql(sql).createOrReplaceTempView(name)
+    return spark.table(name)
+
+
+print(f"dataset={TAG} dia={D} janela={W0}..{D} cutoff={CUT} {TS}")
+
+# COMMAND ----------
+
+# MAGIC %md ## 1. Disponível no cutoff, replays e versões (regras 1, 3, 4)
+
+# COMMAND ----------
+
+TRANSPORT = {"source_row_id", "delivery_id"}
+
+
+def available(src, ts_col):
+    """Linhas entregues (manifest) e efetivas até ao cutoff. Timestamp inválido -> NULL -> fora."""
+    return f"""
+      SELECT s.* FROM {T(src)} s
+      JOIN {T('delivery_manifests')} m
+        ON m.source_table = '{src}' AND m.delivery_id = s.delivery_id
+      WHERE try_cast(m.delivered_at AS TIMESTAMP) <= TIMESTAMP '{TS}'
+        AND try_cast(s.{ts_col} AS TIMESTAMP) <= TIMESTAMP '{TS}'"""
+
+
+def latest(src, key):
+    """Um registo por conteúdo (replay conta uma vez), versão mais alta, flag de conflito."""
+    cols = ", ".join(c for c in spark.table(T(src)).columns if c not in TRANSPORT)
+    k = ", ".join(key)
+    return f"""
+      WITH a AS ({available(src, 'effective_at')}),
+      payloads AS (
+        SELECT {cols}, collect_set(source_row_id) AS source_row_ids
+        FROM a GROUP BY {cols}),
+      ranked AS (
+        SELECT *, dense_rank() OVER (PARTITION BY {k} ORDER BY CAST(version AS INT) DESC) AS rk
+        FROM payloads WHERE try_cast(version AS INT) > 0)
+      SELECT {cols}, source_row_ids, count(*) OVER (PARTITION BY {k}) > 1 AS is_conflict
+      FROM ranked WHERE rk = 1"""
+
+
+view("pe", latest("processor_events", ["processor_system", "event_id"]))
+view("rf", latest("refund_events", ["processor_system", "refund_id"]))
+view("st", latest("settlement_lines", ["provider_system", "posting_id"]))
+view("mp", latest("reference_mappings", ["mapping_system", "mapping_id"]))
+
+# Capturas entregues com effective_at inválido: não contam, mas têm de ficar visíveis (dq_issue)
+view("bad_ts", f"""
+  SELECT DISTINCT s.processor_system, s.processor_reference
+  FROM {T('processor_events')} s
+  JOIN {T('delivery_manifests')} m
+    ON m.source_table = 'processor_events' AND m.delivery_id = s.delivery_id
+  WHERE try_cast(m.delivered_at AS TIMESTAMP) <= TIMESTAMP '{TS}'
+    AND s.event_type = 'CAPTURE'
+    AND try_cast(s.effective_at AS TIMESTAMP) IS NULL""")
+
+# COMMAND ----------
+
+# MAGIC %md ## 2. Pagamentos, dia e banco (regras 2, 7)
+
+# COMMAND ----------
+
+view("gw", f"""
+  SELECT gateway_system, gateway_reference, terminal_system, terminal_id, currency_cd,
+         CAST(request_timestamp AS TIMESTAMP) AS request_ts,
+         collect_set(source_row_id) AS source_row_ids
+  FROM ({available('gateway_requests', 'request_timestamp')})
+  GROUP BY gateway_system, gateway_reference, terminal_system, terminal_id, currency_cd,
+           CAST(request_timestamp AS TIMESTAMP)""")
+
+payments = view("payments", f"""
+  SELECT g.gateway_system, g.gateway_reference, g.currency_cd AS request_currency,
+         to_date(g.request_ts) AS payment_day, t.acquiring_bank_id, g.source_row_ids
+  FROM gw g
+  LEFT JOIN ({available('terminal_assignments', 'valid_from')}) t
+    ON t.terminal_system = g.terminal_system AND t.terminal_id = g.terminal_id
+   AND g.request_ts >= CAST(t.valid_from AS TIMESTAMP)
+   AND g.request_ts <  CAST(t.valid_to AS TIMESTAMP)
+  WHERE to_date(g.request_ts) BETWEEN DATE '{W0}' AND DATE '{D}'""")
+
+# Verificação: uma linha por pagamento e todos com banco
+chk = spark.sql("""
+  SELECT count(*) AS n_rows,
+         count(DISTINCT gateway_system, gateway_reference) AS n_keys,
+         count_if(acquiring_bank_id IS NULL) AS n_no_bank
+  FROM payments""").first()
+print(chk)
+assert chk.n_rows == chk.n_keys, "pagamento duplicado: gateway com 2 conteúdos ou terminal com 2 assignments"
+
+# COMMAND ----------
+
+# MAGIC %md ## 3. Mappings: processor/settlement -> pagamento (só destino único)
+
+# COMMAND ----------
+
+view("links", """
+  SELECT from_system, from_reference,
+         min(gateway_system) AS gateway_system, min(gateway_reference) AS gateway_reference
+  FROM mp WHERE NOT is_conflict
+  GROUP BY from_system, from_reference
+  HAVING count(DISTINCT gateway_system, gateway_reference) = 1""")
+
+view("bad_gw", """
+  SELECT DISTINCT l.gateway_system, l.gateway_reference
+  FROM bad_ts b JOIN links l
+    ON l.from_system = b.processor_system AND l.from_reference = b.processor_reference""")
+
+# COMMAND ----------
+
+# MAGIC %md ## 4. Esperado (regra 5)
+
+# COMMAND ----------
+
+view("expected", """
+  WITH caps AS (SELECT * FROM pe WHERE event_type = 'CAPTURE'),
+  revs AS (
+    SELECT r.* FROM pe r
+    JOIN caps c ON c.processor_system = r.processor_system AND c.event_id = r.related_event_id
+    WHERE r.event_type = 'REVERSAL'),
+  refunds AS (SELECT * FROM rf WHERE refund_status = 'COMPLETED'),
+  moves AS (
+    SELECT processor_system, processor_reference, currency_cd,
+           try_cast(amount_minor AS BIGINT) AS amount, is_conflict,
+           CAST(settlement_due_at AS TIMESTAMP) AS due, source_row_ids
+    FROM caps
+    UNION ALL
+    SELECT processor_system, processor_reference, currency_cd,
+           -try_cast(amount_minor AS BIGINT), is_conflict, CAST(NULL AS TIMESTAMP), source_row_ids
+    FROM revs
+    UNION ALL
+    SELECT processor_system, processor_reference, currency_cd,
+           -try_cast(amount_minor AS BIGINT), is_conflict, CAST(NULL AS TIMESTAMP), source_row_ids
+    FROM refunds)
+  SELECT l.gateway_system, l.gateway_reference, m.currency_cd,
+         sum(CASE WHEN m.is_conflict THEN 0 ELSE coalesce(m.amount, 0) END) AS expected_amount_minor,
+         max(m.due) AS settlement_due_at,
+         bool_or(m.is_conflict OR m.amount IS NULL) AS dq_issue,
+         flatten(collect_list(m.source_row_ids)) AS row_ids
+  FROM moves m
+  JOIN links l ON l.from_system = m.processor_system AND l.from_reference = m.processor_reference
+  GROUP BY l.gateway_system, l.gateway_reference, m.currency_cd""")
+
+# COMMAND ----------
+
+# MAGIC %md ## 5. Liquidado e não ligado (regras 6, 8)
+
+# COMMAND ----------
+
+view("settled", """
+  SELECT l.gateway_system, l.gateway_reference, s.currency_cd,
+         sum(CASE WHEN s.is_conflict THEN 0 ELSE CAST(s.signed_amount_minor AS BIGINT) END)
+           AS settled_amount_minor,
+         bool_or(s.is_conflict) AS dq_issue,
+         flatten(collect_list(s.source_row_ids)) AS row_ids
+  FROM st s
+  JOIN links l ON l.from_system = s.provider_system AND l.from_reference = s.provider_reference
+  GROUP BY l.gateway_system, l.gateway_reference, s.currency_cd""")
+
+view("unlinked", f"""
+  SELECT s.provider_system, s.provider_reference, s.currency_cd,
+         CAST(s.booking_date AS DATE) AS payment_day,
+         coalesce(nullif(trim(s.bank_id), ''), 'UNKNOWN') AS acquiring_bank_id,
+         sum(CAST(s.signed_amount_minor AS BIGINT)) AS settled_amount_minor,
+         flatten(collect_list(s.source_row_ids)) AS row_ids
+  FROM st s
+  LEFT ANTI JOIN links l
+    ON l.from_system = s.provider_system AND l.from_reference = s.provider_reference
+  WHERE CAST(s.booking_date AS DATE) BETWEEN DATE '{W0}' AND DATE '{D}'
+  GROUP BY s.provider_system, s.provider_reference, s.currency_cd,
+           CAST(s.booking_date AS DATE), coalesce(nullif(trim(s.bank_id), ''), 'UNKNOWN')""")
+
+# COMMAND ----------
+
+# MAGIC %md ## 6. Reconciliação e estado
+
+# COMMAND ----------
+
+recon = view("recon", f"""
+  WITH money AS (
+    SELECT coalesce(e.gateway_system, s.gateway_system) AS gateway_system,
+           coalesce(e.gateway_reference, s.gateway_reference) AS gateway_reference,
+           coalesce(e.currency_cd, s.currency_cd) AS currency_cd,
+           coalesce(e.expected_amount_minor, 0) AS expected_amount_minor,
+           coalesce(s.settled_amount_minor, 0) AS settled_amount_minor,
+           e.settlement_due_at,
+           coalesce(e.dq_issue, false) OR coalesce(s.dq_issue, false) AS dq_issue,
+           concat(coalesce(e.row_ids, array()), coalesce(s.row_ids, array())) AS row_ids
+    FROM expected e
+    FULL OUTER JOIN settled s
+      ON e.gateway_system = s.gateway_system AND e.gateway_reference = s.gateway_reference
+     AND e.currency_cd = s.currency_cd),
+  linked AS (
+    SELECT concat(p.gateway_system, '|', p.gateway_reference) AS payment_key,
+           coalesce(m.currency_cd, p.request_currency) AS currency_cd,
+           p.payment_day,
+           coalesce(p.acquiring_bank_id, 'UNKNOWN') AS acquiring_bank_id,
+           coalesce(m.expected_amount_minor, 0) AS expected_amount_minor,
+           coalesce(m.settled_amount_minor, 0) AS settled_amount_minor,
+           m.settlement_due_at,
+           coalesce(m.dq_issue, false) OR b.gateway_reference IS NOT NULL AS dq_issue,
+           false AS is_unlinked,
+           concat(p.source_row_ids, coalesce(m.row_ids, array())) AS source_row_ids
+    FROM payments p
+    LEFT JOIN money m
+      ON m.gateway_system = p.gateway_system AND m.gateway_reference = p.gateway_reference
+    LEFT JOIN bad_gw b
+      ON b.gateway_system = p.gateway_system AND b.gateway_reference = p.gateway_reference
+    WHERE m.gateway_reference IS NOT NULL OR b.gateway_reference IS NOT NULL),
+  unl AS (
+    SELECT concat(provider_system, '|', provider_reference) AS payment_key, currency_cd,
+           payment_day, acquiring_bank_id,
+           CAST(0 AS BIGINT) AS expected_amount_minor, settled_amount_minor,
+           CAST(NULL AS TIMESTAMP) AS settlement_due_at,
+           false AS dq_issue, true AS is_unlinked, row_ids AS source_row_ids
+    FROM unlinked),
+  allrows AS (SELECT * FROM linked UNION ALL SELECT * FROM unl)
+  SELECT '{CUT}' AS cutoff_name, TIMESTAMP '{TS}' AS cutoff_ts,
+         payment_key, currency_cd, payment_day, acquiring_bank_id,
+         expected_amount_minor, settled_amount_minor,
+         expected_amount_minor - settled_amount_minor AS outstanding_amount_minor,
+         settlement_due_at,
+         CASE WHEN is_unlinked THEN 'UNLINKED'
+              WHEN expected_amount_minor = settled_amount_minor THEN 'MATCHED'
+              WHEN expected_amount_minor < settled_amount_minor THEN 'OVERSETTLED'
+              WHEN TIMESTAMP '{TS}' < settlement_due_at THEN 'PENDING'
+              ELSE 'OVERDUE' END AS status,
+         dq_issue,
+         array_sort(array_distinct(source_row_ids)) AS source_row_ids
+  FROM allrows""")
+
+dups = spark.sql("""
+  SELECT payment_key, currency_cd, count(*) AS n FROM recon
+  GROUP BY payment_key, currency_cd HAVING count(*) > 1""").count()
+assert dups == 0, f"{dups} chaves repetidas na reconciliação"
+
+# COMMAND ----------
+
+# MAGIC %md ## 7. Gravar sem duplicar (replaceWhere por cutoff)
+
+# COMMAND ----------
+
+(recon.write.format("delta").mode("overwrite")
+   .option("replaceWhere", f"cutoff_name = '{CUT}'")
+   .saveAsTable(f"{SCHEMA}.{TAG}_reconciliation"))
+
+# COMMAND ----------
+
+# MAGIC %md ## 8. Daily close (totais por dia, banco e moeda)
+
+# COMMAND ----------
+
+close = spark.sql(f"""
+  SELECT cutoff_name, payment_day, acquiring_bank_id AS bank_id, currency_cd,
+         sum(expected_amount_minor) AS expected_total_minor,
+         sum(settled_amount_minor) AS settled_total_minor,
+         sum(outstanding_amount_minor) AS outstanding_total_minor,
+         count(*) AS n_rows,
+         -- linhas com problema de dados contam só em n_dq_issue (o estado delas não é fiável)
+         count_if(status = 'MATCHED' AND NOT dq_issue) AS n_matched,
+         count_if(status = 'PENDING' AND NOT dq_issue) AS n_pending,
+         count_if(status = 'OVERDUE' AND NOT dq_issue) AS n_overdue,
+         count_if(status = 'OVERSETTLED' AND NOT dq_issue) AS n_oversettled,
+         count_if(status = 'UNLINKED' AND NOT dq_issue) AS n_unlinked,
+         count_if(dq_issue) AS n_dq_issue
+  FROM {SCHEMA}.{TAG}_reconciliation
+  WHERE cutoff_name = '{CUT}'
+  GROUP BY cutoff_name, payment_day, acquiring_bank_id, currency_cd""")
+
+bad = close.where("n_rows <> n_matched + n_pending + n_overdue + n_oversettled + n_unlinked + n_dq_issue").count()
+assert bad == 0, "contagens por estado não somam o total de linhas"
+
+(close.write.format("delta").mode("overwrite")
+   .option("replaceWhere", f"cutoff_name = '{CUT}'")
+   .saveAsTable(f"{SCHEMA}.{TAG}_daily_close"))
+
+display(close.where(f"payment_day = DATE '{D}'").orderBy("bank_id", "currency_cd"))

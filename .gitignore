@@ -7,3 +7,4 @@
 /q1-output/
 __pycache__/
 .Rhistory
+.DS_Store

@@ -4,21 +4,26 @@
 # MAGIC
 # MAGIC Constrói, para **um cutoff**, a tabela `<tag>_reconciliation` (uma linha por cutoff, pagamento e moeda)
 # MAGIC e a tabela `<tag>_daily_close` (totais por cutoff, dia, banco e moeda).
-# MAGIC Correr duas vezes por dataset: C1 (`2026-02-01T08:00:00Z`) e C2 (`2026-02-02T08:00:00Z`).
+# MAGIC Correr duas vezes por dataset: `cutoff_name = C1` e `cutoff_name = C2`.
+# MAGIC A hora do cutoff é derivada de `payment_day` (C1 = D+1 08:00 UTC, C2 = D+2 08:00 UTC), por isso
+# MAGIC um nome e uma hora incoerentes não podem ser gravados.
 # MAGIC
 # MAGIC Regras (Finance's Close Policy + evidência da Q1 em `docs/q1.md`):
 # MAGIC 1. Só entra o que foi entregue (manifest) **e** está efetivo até ao cutoff.
 # MAGIC 2. Chaves sempre com o sistema emissor.
 # MAGIC 3. Um replay conta uma vez.
 # MAGIC 4. Versão mais alta disponível; conteúdos diferentes na mesma versão = conflito (`dq_issue`).
-# MAGIC 5. Esperado = capturas − reversões efetivas − refunds concluídos.
+# MAGIC 5. Esperado = capturas − reversões efetivas − refunds concluídos (cada ajuste ligado a uma captura elegível).
 # MAGIC 6. Liquidado = soma das postings distintas (sinal já vem do provider).
 # MAGIC 7. Dia = data UTC do pedido; banco = terminal assignment em vigor no pedido.
 # MAGIC 8. Settlement sem mapping = UNLINKED, dia = booking_date, banco = bank_id ou UNKNOWN.
+# MAGIC
+# MAGIC `dq_reasons` diz porque é que uma linha tem `dq_issue = true`, e `source_row_ids` inclui as linhas brutas que causaram o problema.
 
 # COMMAND ----------
 
 import re
+from datetime import date, timedelta
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 
@@ -27,7 +32,6 @@ DEFAULTS = {
     "payment_day": "2026-01-31",
     "window_start": "2026-01-25",
     "cutoff_name": "C1",
-    "cutoff_ts": "2026-02-01T08:00:00Z",
 }
 for k, v in DEFAULTS.items():
     dbutils.widgets.text(k, v)
@@ -36,14 +40,18 @@ TAG = dbutils.widgets.get("dataset_tag")
 D = dbutils.widgets.get("payment_day")
 W0 = dbutils.widgets.get("window_start")
 CUT = dbutils.widgets.get("cutoff_name")
-TS = dbutils.widgets.get("cutoff_ts")
 
 assert TAG in ("dev", "full"), "dataset_tag: dev ou full"
 assert CUT in ("C1", "C2"), "cutoff_name: C1 ou C2"
 assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", D) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", W0)
-assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", TS), "cutoff_ts: AAAA-MM-DDTHH:MM:SSZ"
+assert W0 <= D, "window_start tem de ser <= payment_day"
+
+# Hora do cutoff derivada do dia e do nome: C1 = D+1 08:00 UTC, C2 = D+2 08:00 UTC
+TS = (date.fromisoformat(D) + timedelta(days={"C1": 1, "C2": 2}[CUT])).isoformat() + "T08:00:00Z"
 
 SCHEMA = "workspace.bdcc_f"
+# Cada corrida substitui só o seu cutoff e a sua janela de dias
+SCOPE = f"cutoff_name = '{CUT}' AND payment_day BETWEEN DATE '{W0}' AND DATE '{D}'"
 
 
 def T(src):
@@ -97,15 +105,17 @@ view("rf", latest("refund_events", ["processor_system", "refund_id"]))
 view("st", latest("settlement_lines", ["provider_system", "posting_id"]))
 view("mp", latest("reference_mappings", ["mapping_system", "mapping_id"]))
 
-# Capturas entregues com effective_at inválido: não contam, mas têm de ficar visíveis (dq_issue)
+# Capturas entregues com effective_at inválido: não contam, mas ficam visíveis com os IDs brutos
 view("bad_ts", f"""
-  SELECT DISTINCT s.processor_system, s.processor_reference
+  SELECT s.processor_system, s.processor_reference,
+         collect_set(s.source_row_id) AS source_row_ids
   FROM {T('processor_events')} s
   JOIN {T('delivery_manifests')} m
     ON m.source_table = 'processor_events' AND m.delivery_id = s.delivery_id
   WHERE try_cast(m.delivered_at AS TIMESTAMP) <= TIMESTAMP '{TS}'
     AND s.event_type = 'CAPTURE'
-    AND try_cast(s.effective_at AS TIMESTAMP) IS NULL""")
+    AND try_cast(s.effective_at AS TIMESTAMP) IS NULL
+  GROUP BY s.processor_system, s.processor_reference""")
 
 # COMMAND ----------
 
@@ -154,40 +164,65 @@ view("links", """
   HAVING count(DISTINCT gateway_system, gateway_reference) = 1""")
 
 view("bad_gw", """
-  SELECT DISTINCT l.gateway_system, l.gateway_reference
+  SELECT l.gateway_system, l.gateway_reference,
+         flatten(collect_list(b.source_row_ids)) AS row_ids
   FROM bad_ts b JOIN links l
-    ON l.from_system = b.processor_system AND l.from_reference = b.processor_reference""")
+    ON l.from_system = b.processor_system AND l.from_reference = b.processor_reference
+  GROUP BY l.gateway_system, l.gateway_reference""")
 
 # COMMAND ----------
 
 # MAGIC %md ## 4. Esperado (regra 5)
+# MAGIC
+# MAGIC Cada reversão e refund concluído tem de apontar para **uma** captura elegível
+# MAGIC (`related_event_id` / `capture_event_id`). Captura em conflito ou com valor inválido: o valor fica de fora
+# MAGIC e a linha leva o motivo. Ajuste sem captura elegível: não é aplicado e fica com o motivo e os IDs.
 
 # COMMAND ----------
 
 view("expected", """
   WITH caps AS (SELECT * FROM pe WHERE event_type = 'CAPTURE'),
+  cap_ids AS (   -- uma linha por captura, mesmo com variantes em conflito
+    SELECT processor_system, event_id,
+           bool_or(is_conflict OR try_cast(amount_minor AS BIGINT) IS NULL) AS unusable
+    FROM caps GROUP BY processor_system, event_id),
   revs AS (
-    SELECT r.* FROM pe r
-    JOIN caps c ON c.processor_system = r.processor_system AND c.event_id = r.related_event_id
+    SELECT r.*, c.event_id IS NULL AS parent_missing, coalesce(c.unusable, false) AS parent_unusable
+    FROM pe r
+    LEFT JOIN cap_ids c ON c.processor_system = r.processor_system AND c.event_id = r.related_event_id
     WHERE r.event_type = 'REVERSAL'),
-  refunds AS (SELECT * FROM rf WHERE refund_status = 'COMPLETED'),
+  refunds AS (
+    SELECT f.*, c.event_id IS NULL AS parent_missing, coalesce(c.unusable, false) AS parent_unusable
+    FROM rf f
+    LEFT JOIN cap_ids c ON c.processor_system = f.processor_system AND c.event_id = f.capture_event_id
+    WHERE f.refund_status = 'COMPLETED'),
   moves AS (
     SELECT processor_system, processor_reference, currency_cd,
-           try_cast(amount_minor AS BIGINT) AS amount, is_conflict,
+           CASE WHEN is_conflict THEN 0 ELSE coalesce(try_cast(amount_minor AS BIGINT), 0) END AS amount,
+           CASE WHEN is_conflict THEN 'CAPTURE_VERSION_CONFLICT'
+                WHEN try_cast(amount_minor AS BIGINT) IS NULL THEN 'CAPTURE_AMOUNT_INVALID' END AS reason,
            CAST(settlement_due_at AS TIMESTAMP) AS due, source_row_ids
     FROM caps
     UNION ALL
     SELECT processor_system, processor_reference, currency_cd,
-           -try_cast(amount_minor AS BIGINT), is_conflict, CAST(NULL AS TIMESTAMP), source_row_ids
+           CASE WHEN is_conflict OR parent_missing THEN 0 ELSE -try_cast(amount_minor AS BIGINT) END,
+           CASE WHEN is_conflict THEN 'REVERSAL_VERSION_CONFLICT'
+                WHEN parent_missing THEN 'REVERSAL_CAPTURE_NOT_ELIGIBLE'
+                WHEN parent_unusable THEN 'REVERSAL_CAPTURE_UNUSABLE' END,
+           CAST(NULL AS TIMESTAMP), source_row_ids
     FROM revs
     UNION ALL
     SELECT processor_system, processor_reference, currency_cd,
-           -try_cast(amount_minor AS BIGINT), is_conflict, CAST(NULL AS TIMESTAMP), source_row_ids
+           CASE WHEN is_conflict OR parent_missing THEN 0 ELSE -try_cast(amount_minor AS BIGINT) END,
+           CASE WHEN is_conflict THEN 'REFUND_VERSION_CONFLICT'
+                WHEN parent_missing THEN 'REFUND_CAPTURE_NOT_ELIGIBLE'
+                WHEN parent_unusable THEN 'REFUND_CAPTURE_UNUSABLE' END,
+           CAST(NULL AS TIMESTAMP), source_row_ids
     FROM refunds)
   SELECT l.gateway_system, l.gateway_reference, m.currency_cd,
-         sum(CASE WHEN m.is_conflict THEN 0 ELSE coalesce(m.amount, 0) END) AS expected_amount_minor,
+         sum(m.amount) AS expected_amount_minor,
          max(m.due) AS settlement_due_at,
-         bool_or(m.is_conflict OR m.amount IS NULL) AS dq_issue,
+         array_distinct(collect_list(m.reason)) AS reasons,
          flatten(collect_list(m.source_row_ids)) AS row_ids
   FROM moves m
   JOIN links l ON l.from_system = m.processor_system AND l.from_reference = m.processor_reference
@@ -203,7 +238,8 @@ view("settled", """
   SELECT l.gateway_system, l.gateway_reference, s.currency_cd,
          sum(CASE WHEN s.is_conflict THEN 0 ELSE CAST(s.signed_amount_minor AS BIGINT) END)
            AS settled_amount_minor,
-         bool_or(s.is_conflict) AS dq_issue,
+         array_distinct(collect_list(CASE WHEN s.is_conflict THEN 'SETTLEMENT_VERSION_CONFLICT' END))
+           AS reasons,
          flatten(collect_list(s.source_row_ids)) AS row_ids
   FROM st s
   JOIN links l ON l.from_system = s.provider_system AND l.from_reference = s.provider_reference
@@ -236,7 +272,7 @@ recon = view("recon", f"""
            coalesce(e.expected_amount_minor, 0) AS expected_amount_minor,
            coalesce(s.settled_amount_minor, 0) AS settled_amount_minor,
            e.settlement_due_at,
-           coalesce(e.dq_issue, false) OR coalesce(s.dq_issue, false) AS dq_issue,
+           concat(coalesce(e.reasons, array()), coalesce(s.reasons, array())) AS reasons,
            concat(coalesce(e.row_ids, array()), coalesce(s.row_ids, array())) AS row_ids
     FROM expected e
     FULL OUTER JOIN settled s
@@ -250,9 +286,12 @@ recon = view("recon", f"""
            coalesce(m.expected_amount_minor, 0) AS expected_amount_minor,
            coalesce(m.settled_amount_minor, 0) AS settled_amount_minor,
            m.settlement_due_at,
-           coalesce(m.dq_issue, false) OR b.gateway_reference IS NOT NULL AS dq_issue,
+           concat(coalesce(m.reasons, array()),
+                  CASE WHEN b.gateway_reference IS NOT NULL
+                       THEN array('CAPTURE_INVALID_EFFECTIVE_AT') ELSE array() END) AS dq_reasons,
            false AS is_unlinked,
-           concat(p.source_row_ids, coalesce(m.row_ids, array())) AS source_row_ids
+           concat(p.source_row_ids, coalesce(m.row_ids, array()), coalesce(b.row_ids, array()))
+             AS source_row_ids
     FROM payments p
     LEFT JOIN money m
       ON m.gateway_system = p.gateway_system AND m.gateway_reference = p.gateway_reference
@@ -264,7 +303,7 @@ recon = view("recon", f"""
            payment_day, acquiring_bank_id,
            CAST(0 AS BIGINT) AS expected_amount_minor, settled_amount_minor,
            CAST(NULL AS TIMESTAMP) AS settlement_due_at,
-           false AS dq_issue, true AS is_unlinked, row_ids AS source_row_ids
+           CAST(array() AS ARRAY<STRING>) AS dq_reasons, true AS is_unlinked, row_ids AS source_row_ids
     FROM unlinked),
   allrows AS (SELECT * FROM linked UNION ALL SELECT * FROM unl)
   SELECT '{CUT}' AS cutoff_name, TIMESTAMP '{TS}' AS cutoff_ts,
@@ -277,7 +316,8 @@ recon = view("recon", f"""
               WHEN expected_amount_minor < settled_amount_minor THEN 'OVERSETTLED'
               WHEN TIMESTAMP '{TS}' < settlement_due_at THEN 'PENDING'
               ELSE 'OVERDUE' END AS status,
-         dq_issue,
+         size(array_distinct(dq_reasons)) > 0 AS dq_issue,
+         array_sort(array_distinct(dq_reasons)) AS dq_reasons,
          array_sort(array_distinct(source_row_ids)) AS source_row_ids
   FROM allrows""")
 
@@ -286,14 +326,18 @@ dups = spark.sql("""
   GROUP BY payment_key, currency_cd HAVING count(*) > 1""").count()
 assert dups == 0, f"{dups} chaves repetidas na reconciliação"
 
+bad_scope = recon.where(f"NOT (payment_day BETWEEN DATE '{W0}' AND DATE '{D}')").count()
+assert bad_scope == 0, "linhas fora da janela: o replaceWhere iria falhar"
+
 # COMMAND ----------
 
-# MAGIC %md ## 7. Gravar sem duplicar (replaceWhere por cutoff)
+# MAGIC %md ## 7. Gravar sem duplicar (replaceWhere por cutoff e janela)
 
 # COMMAND ----------
 
 (recon.write.format("delta").mode("overwrite")
-   .option("replaceWhere", f"cutoff_name = '{CUT}'")
+   .option("replaceWhere", SCOPE)
+   .option("mergeSchema", "true")   # aceita colunas novas sem apagar as outras cutoffs
    .saveAsTable(f"{SCHEMA}.{TAG}_reconciliation"))
 
 # COMMAND ----------
@@ -316,14 +360,15 @@ close = spark.sql(f"""
          count_if(status = 'UNLINKED' AND NOT dq_issue) AS n_unlinked,
          count_if(dq_issue) AS n_dq_issue
   FROM {SCHEMA}.{TAG}_reconciliation
-  WHERE cutoff_name = '{CUT}'
+  WHERE {SCOPE}
   GROUP BY cutoff_name, payment_day, acquiring_bank_id, currency_cd""")
 
 bad = close.where("n_rows <> n_matched + n_pending + n_overdue + n_oversettled + n_unlinked + n_dq_issue").count()
 assert bad == 0, "contagens por estado não somam o total de linhas"
 
 (close.write.format("delta").mode("overwrite")
-   .option("replaceWhere", f"cutoff_name = '{CUT}'")
+   .option("replaceWhere", SCOPE)
+   .option("mergeSchema", "true")   # aceita colunas novas sem apagar as outras cutoffs
    .saveAsTable(f"{SCHEMA}.{TAG}_daily_close"))
 
 display(close.where(f"payment_day = DATE '{D}'").orderBy("bank_id", "currency_cd"))

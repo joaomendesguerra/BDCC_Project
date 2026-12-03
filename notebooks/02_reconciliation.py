@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # 02_reconciliation — Q2: esperado vs liquidado
 # MAGIC
@@ -133,7 +137,9 @@ view("gw", f"""
 
 payments = view("payments", f"""
   SELECT g.gateway_system, g.gateway_reference, g.currency_cd AS request_currency,
-         to_date(g.request_ts) AS payment_day, t.acquiring_bank_id, g.source_row_ids
+         to_date(g.request_ts) AS payment_day, t.acquiring_bank_id,
+         CASE WHEN t.source_row_id IS NULL THEN g.source_row_ids
+              ELSE array_union(g.source_row_ids, array(t.source_row_id)) END AS source_row_ids
   FROM gw g
   LEFT JOIN ({available('terminal_assignments', 'valid_from')}) t
     ON t.terminal_system = g.terminal_system AND t.terminal_id = g.terminal_id
@@ -158,7 +164,8 @@ assert chk.n_rows == chk.n_keys, "pagamento duplicado: gateway com 2 conteúdos 
 
 view("links", """
   SELECT from_system, from_reference,
-         min(gateway_system) AS gateway_system, min(gateway_reference) AS gateway_reference
+         min(gateway_system) AS gateway_system, min(gateway_reference) AS gateway_reference,
+         flatten(collect_list(source_row_ids)) AS map_row_ids
   FROM mp WHERE NOT is_conflict
   GROUP BY from_system, from_reference
   HAVING count(DISTINCT gateway_system, gateway_reference) = 1""")
@@ -205,7 +212,7 @@ view("expected", """
     FROM caps
     UNION ALL
     SELECT processor_system, processor_reference, currency_cd,
-           CASE WHEN is_conflict OR parent_missing THEN 0 ELSE -try_cast(amount_minor AS BIGINT) END,
+           CASE WHEN is_conflict OR parent_missing OR parent_unusable THEN 0 ELSE -try_cast(amount_minor AS BIGINT) END,
            CASE WHEN is_conflict THEN 'REVERSAL_VERSION_CONFLICT'
                 WHEN parent_missing THEN 'REVERSAL_CAPTURE_NOT_ELIGIBLE'
                 WHEN parent_unusable THEN 'REVERSAL_CAPTURE_UNUSABLE' END,
@@ -213,7 +220,7 @@ view("expected", """
     FROM revs
     UNION ALL
     SELECT processor_system, processor_reference, currency_cd,
-           CASE WHEN is_conflict OR parent_missing THEN 0 ELSE -try_cast(amount_minor AS BIGINT) END,
+           CASE WHEN is_conflict OR parent_missing OR parent_unusable THEN 0 ELSE -try_cast(amount_minor AS BIGINT) END,
            CASE WHEN is_conflict THEN 'REFUND_VERSION_CONFLICT'
                 WHEN parent_missing THEN 'REFUND_CAPTURE_NOT_ELIGIBLE'
                 WHEN parent_unusable THEN 'REFUND_CAPTURE_UNUSABLE' END,
@@ -223,7 +230,7 @@ view("expected", """
          sum(m.amount) AS expected_amount_minor,
          max(m.due) AS settlement_due_at,
          array_distinct(collect_list(m.reason)) AS reasons,
-         flatten(collect_list(m.source_row_ids)) AS row_ids
+         concat(flatten(collect_list(m.source_row_ids)), flatten(collect_list(l.map_row_ids))) AS row_ids
   FROM moves m
   JOIN links l ON l.from_system = m.processor_system AND l.from_reference = m.processor_reference
   GROUP BY l.gateway_system, l.gateway_reference, m.currency_cd""")
@@ -240,7 +247,7 @@ view("settled", """
            AS settled_amount_minor,
          array_distinct(collect_list(CASE WHEN s.is_conflict THEN 'SETTLEMENT_VERSION_CONFLICT' END))
            AS reasons,
-         flatten(collect_list(s.source_row_ids)) AS row_ids
+         concat(flatten(collect_list(s.source_row_ids)), flatten(collect_list(l.map_row_ids))) AS row_ids
   FROM st s
   JOIN links l ON l.from_system = s.provider_system AND l.from_reference = s.provider_reference
   GROUP BY l.gateway_system, l.gateway_reference, s.currency_cd""")
@@ -249,7 +256,10 @@ view("unlinked", f"""
   SELECT s.provider_system, s.provider_reference, s.currency_cd,
          CAST(s.booking_date AS DATE) AS payment_day,
          coalesce(nullif(trim(s.bank_id), ''), 'UNKNOWN') AS acquiring_bank_id,
-         sum(CAST(s.signed_amount_minor AS BIGINT)) AS settled_amount_minor,
+         sum(CASE WHEN s.is_conflict THEN 0
+                  ELSE CAST(s.signed_amount_minor AS BIGINT) END) AS settled_amount_minor,
+         array_distinct(collect_list(
+           CASE WHEN s.is_conflict THEN 'SETTLEMENT_VERSION_CONFLICT' END)) AS reasons,
          flatten(collect_list(s.source_row_ids)) AS row_ids
   FROM st s
   LEFT ANTI JOIN links l
@@ -303,7 +313,7 @@ recon = view("recon", f"""
            payment_day, acquiring_bank_id,
            CAST(0 AS BIGINT) AS expected_amount_minor, settled_amount_minor,
            CAST(NULL AS TIMESTAMP) AS settlement_due_at,
-           CAST(array() AS ARRAY<STRING>) AS dq_reasons, true AS is_unlinked, row_ids AS source_row_ids
+           reasons AS dq_reasons, true AS is_unlinked, row_ids AS source_row_ids
     FROM unlinked),
   allrows AS (SELECT * FROM linked UNION ALL SELECT * FROM unl)
   SELECT '{CUT}' AS cutoff_name, TIMESTAMP '{TS}' AS cutoff_ts,
@@ -328,6 +338,17 @@ assert dups == 0, f"{dups} chaves repetidas na reconciliação"
 
 bad_scope = recon.where(f"NOT (payment_day BETWEEN DATE '{W0}' AND DATE '{D}')").count()
 assert bad_scope == 0, "linhas fora da janela: o replaceWhere iria falhar"
+
+# COMMAND ----------
+
+# MAGIC %sql
+# MAGIC SELECT count(*) AS total_conflicts,
+# MAGIC        count_if(NOT EXISTS (
+# MAGIC          SELECT 1 FROM links l
+# MAGIC          WHERE l.from_system = st.provider_system
+# MAGIC            AND l.from_reference = st.provider_reference)) AS conflits_without_link
+# MAGIC FROM st
+# MAGIC WHERE is_conflict
 
 # COMMAND ----------
 

@@ -36,6 +36,7 @@ DEFAULTS = {
     "payment_day": "2026-01-31",
     "window_start": "2026-01-25",
     "cutoff_name": "C1",
+    "output_schema": "bdcc_f",   # Q5: schema for the output tables; bronze is always read from bdcc_f
 }
 for k, v in DEFAULTS.items():
     dbutils.widgets.text(k, v)
@@ -44,16 +45,38 @@ TAG = dbutils.widgets.get("dataset_tag")
 D = dbutils.widgets.get("payment_day")
 W0 = dbutils.widgets.get("window_start")
 CUT = dbutils.widgets.get("cutoff_name")
+OUT = dbutils.widgets.get("output_schema")
 
 assert TAG in ("dev", "full"), "dataset_tag: dev ou full"
 assert CUT in ("C1", "C2"), "cutoff_name: C1 ou C2"
 assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", D) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", W0)
 assert W0 <= D, "window_start tem de ser <= payment_day"
+assert re.fullmatch(r"[A-Za-z0-9_]+", OUT), "output_schema: letters, digits and _ only"
+
+
+def in_job():
+    """Q5: True when the notebook runs as a Job task (job parameter or run context present)."""
+    try:
+        dbutils.widgets.get("inject_failure")
+        return True
+    except Exception:
+        pass
+    try:
+        return dbutils.notebook.entry_point.getDbutils().notebook().getContext().jobId().isDefined()
+    except Exception:
+        return False
+
+
+# Q5: a Job never writes to bdcc_f (Q4 reads it as the reference)
+assert not (in_job() and OUT == "bdcc_f"), "Job runs must write to their own output_schema, not bdcc_f"
 
 # Hora do cutoff derivada do dia e do nome: C1 = D+1 08:00 UTC, C2 = D+2 08:00 UTC
 TS = (date.fromisoformat(D) + timedelta(days={"C1": 1, "C2": 2}[CUT])).isoformat() + "T08:00:00Z"
 
 SCHEMA = "workspace.bdcc_f"
+OUT_SCHEMA = f"workspace.{OUT}"   # Q5: reconciliation and daily_close are written here
+if OUT != "bdcc_f":
+    spark.sql(f"CREATE SCHEMA IF NOT EXISTS {OUT_SCHEMA}")
 # Cada corrida substitui só o seu cutoff e a sua janela de dias
 SCOPE = f"cutoff_name = '{CUT}' AND payment_day BETWEEN DATE '{W0}' AND DATE '{D}'"
 
@@ -359,7 +382,7 @@ assert bad_scope == 0, "linhas fora da janela: o replaceWhere iria falhar"
 (recon.write.format("delta").mode("overwrite")
    .option("replaceWhere", SCOPE)
    .option("mergeSchema", "true")   # aceita colunas novas sem apagar as outras cutoffs
-   .saveAsTable(f"{SCHEMA}.{TAG}_reconciliation"))
+   .saveAsTable(f"{OUT_SCHEMA}.{TAG}_reconciliation"))
 
 # COMMAND ----------
 
@@ -380,7 +403,7 @@ close = spark.sql(f"""
          count_if(status = 'OVERSETTLED' AND NOT dq_issue) AS n_oversettled,
          count_if(status = 'UNLINKED' AND NOT dq_issue) AS n_unlinked,
          count_if(dq_issue) AS n_dq_issue
-  FROM {SCHEMA}.{TAG}_reconciliation
+  FROM {OUT_SCHEMA}.{TAG}_reconciliation
   WHERE {SCOPE}
   GROUP BY cutoff_name, payment_day, acquiring_bank_id, currency_cd""")
 
@@ -390,6 +413,6 @@ assert bad == 0, "contagens por estado não somam o total de linhas"
 (close.write.format("delta").mode("overwrite")
    .option("replaceWhere", SCOPE)
    .option("mergeSchema", "true")   # aceita colunas novas sem apagar as outras cutoffs
-   .saveAsTable(f"{SCHEMA}.{TAG}_daily_close"))
+   .saveAsTable(f"{OUT_SCHEMA}.{TAG}_daily_close"))
 
 display(close.where(f"payment_day = DATE '{D}'").orderBy("bank_id", "currency_cd"))

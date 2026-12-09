@@ -29,6 +29,7 @@
         "base_parameters": { "cutoff_name": "C1" }
       },
       "max_retries": 0,
+      "disable_auto_optimization": true,
       "timeout_seconds": 7200
     },
     {
@@ -41,6 +42,7 @@
         "base_parameters": { "cutoff_name": "C2" }
       },
       "max_retries": 0,
+      "disable_auto_optimization": true,
       "timeout_seconds": 7200
     },
     {
@@ -53,6 +55,7 @@
         "base_parameters": { "job_run_id": "{{job.run_id}}", "task_run_id": "{{task.run_id}}" }
       },
       "max_retries": 0,
+      "disable_auto_optimization": true,
       "timeout_seconds": 3600
     },
     {
@@ -64,6 +67,7 @@
         "source": "WORKSPACE"
       },
       "max_retries": 0,
+      "disable_auto_optimization": true,
       "timeout_seconds": 7200
     },
     {
@@ -76,6 +80,7 @@
         "base_parameters": { "job_run_id": "{{job.run_id}}", "task_run_id": "{{task.run_id}}" }
       },
       "max_retries": 0,
+      "disable_auto_optimization": true,
       "timeout_seconds": 7200
     }
   ]

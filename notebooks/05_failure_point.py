@@ -39,6 +39,7 @@ DEFAULTS = {
 for k, v in DEFAULTS.items():
     dbutils.widgets.text(k, v)
 P = {k: dbutils.widgets.get(k).strip() for k in DEFAULTS}
+assert not any("{{" in P[k] for k in ("job_run_id", "task_run_id")), "job_run_id/task_run_id not resolved: pass them as task parameters"
 
 OUT, TAG, D = P["output_schema"], P["dataset_tag"], P["payment_day"]
 INJECT = P["inject_failure"].lower()

@@ -9,14 +9,14 @@
 3. `exceptions_signoff` runs `03_exceptions_and_signoff`.
 4. `verify` compares the outputs with the clean run.
 
-Every input is a job parameter (dataset, payment day, window, output schema, clean schema, failure switch and token). The bronze tables in `workspace.bdcc_f` are read-only, and the Job writes only to its own schemas. With `inject_failure = true`, `failure_point` stores the partial state and then raises once.
+Every input is a job parameter (dataset, payment day, window, output prefix, clean prefix, failure switch and token). The bronze tables in `workspace.bdcc_f` are read-only. The Job writes only tables whose names start with `q5_` in that schema (`q5_clean_full_*` for the clean run, `q5_recovery_full_*` for the failed run and the rerun), never the group's `full_*` tables. With `inject_failure = true`, `failure_point` stores the partial state and then raises once.
 
 The partial state at the failure:
 
-- `full_reconciliation` already held the new C2 rows: [[PREENCHER]] rows, Delta version [[PREENCHER]].
-- `full_exception_queue` and `full_daily_close_final` had not been published: [[PREENCHER: "did not exist" / version and time]].
+- `q5_recovery_full_reconciliation` already held the new C2 rows: [[PREENCHER]] rows, Delta version [[PREENCHER]].
+- `q5_recovery_full_exception_queue` and `q5_recovery_full_daily_close_final` had not been published: [[PREENCHER: "did not exist" / version and time]].
 
-The failed task then created a marker file, so the Repair run and a later run with the same parameters pass. [Run graph after the failure](evidence/full_F/q5/run2_failed_graph.png) · [Checkpoint](evidence/full_F/q5/run2_failure_point_output.png)
+The failed task then recorded a marker row in `q5_failure_markers`, so the Repair run and a later run with the same parameters pass. [Run graph after the failure](evidence/full_F/q5/run2_failed_graph.png) · [Checkpoint](evidence/full_F/q5/run2_failure_point_output.png)
 
 **Table 1. Clean vs repaired vs rerun, Group F full release (D = 2026-01-31)**
 

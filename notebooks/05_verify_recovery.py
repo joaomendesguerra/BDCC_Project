@@ -6,8 +6,8 @@
 # MAGIC %md
 # MAGIC # 05_verify_recovery — Q5: clean vs repaired vs rerun
 # MAGIC
-# MAGIC Last task of the Q5 Job. Compares the three official outputs in `output_schema` with the clean run in
-# MAGIC `clean_schema`, per cutoff:
+# MAGIC Last task of the Q5 Job. Compares the three official outputs with prefix `output_prefix` with the clean
+# MAGIC run with prefix `clean_prefix` (all in `workspace.bdcc_f`, as `<prefix>_<tag>_<name>`), per cutoff:
 # MAGIC
 # MAGIC | Output | Contract key (duplicate check) |
 # MAGIC | --- | --- |
@@ -22,13 +22,13 @@
 # MAGIC * `DESCRIBE HISTORY` of the outputs (versions and operations).
 # MAGIC
 # MAGIC `<tag>_daily_close` is the Q2 intermediate table: the Job recomputes it, but it is not compared here.
-# MAGIC When `output_schema = clean_schema` (clean run) it records the reference counts and hashes, after a
+# MAGIC When `output_prefix = clean_prefix` (clean run) it records the reference counts and hashes, after a
 # MAGIC sanity check against the full-release numbers in `docs/q3.md`.
 # MAGIC The stage is deduced, so the failed run (and its Repair) and the rerun use the same parameters:
-# MAGIC `clean_reference` if `output_schema = clean_schema`; `after_repair` if `05_failure_point` fired the
+# MAGIC `clean_reference` if `output_prefix = clean_prefix`; `after_repair` if `05_failure_point` fired the
 # MAGIC injected failure in this same `job_run_id` (a Repair run keeps it); otherwise `after_rerun`.
-# MAGIC Results are appended to `workspace.<output_schema>.recovery_evidence`; the last cell fails the Job
-# MAGIC unless every check passes. Documentation: `docs/q5.md`
+# MAGIC Results are appended to `workspace.bdcc_f.<output_prefix>_<tag>_recovery_evidence`; the last cell fails
+# MAGIC the Job unless every check passes. Only writes to `workspace.bdcc_f.q5_*`. Documentation: `docs/q5.md`
 
 # COMMAND ----------
 
@@ -40,8 +40,8 @@ from pyspark.sql import functions as F
 from pyspark.sql import types as T
 
 DEFAULTS = {
-    "clean_schema": "bdcc_f_clean",
-    "output_schema": "bdcc_f_recovery",
+    "clean_prefix": "q5_clean",
+    "output_prefix": "q5_recovery",
     "dataset_tag": "dev",
     "payment_day": "2026-01-31",
     "job_run_id": "",    # the Job passes {{job.run_id}}
@@ -52,22 +52,29 @@ for k, v in DEFAULTS.items():
 P = {k: dbutils.widgets.get(k).strip() for k in DEFAULTS}
 assert not any("{{" in P[k] for k in ("job_run_id", "task_run_id")), "job_run_id/task_run_id not resolved: pass them as task parameters"
 
-CLEAN, OUT, TAG, D = P["clean_schema"], P["output_schema"], P["dataset_tag"], P["payment_day"]
-IS_CLEAN = OUT == CLEAN
+CLEAN, PREFIX, TAG, D = P["clean_prefix"], P["output_prefix"], P["dataset_tag"], P["payment_day"]
+IS_CLEAN = PREFIX == CLEAN
 
-assert OUT != "bdcc_f", "Q5 never writes to workspace.bdcc_f (Q4 reference schema)"
-for s in (OUT, CLEAN):
-    assert re.fullmatch(r"[A-Za-z0-9_]+", s), "schema names: letters, digits and _ only"
+for s in (PREFIX, CLEAN):
+    assert re.fullmatch(r"q5_[a-z0-9_]+", s), "output_prefix/clean_prefix: q5_<letters, digits, _> (never dev_*/full_*)"
 assert TAG in ("dev", "full"), "dataset_tag: dev or full"
 assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", D), "payment_day: YYYY-MM-DD"
 
-BRONZE = "workspace.bdcc_f"   # read-only inputs
-OUT_SCHEMA, CLEAN_SCHEMA = f"workspace.{OUT}", f"workspace.{CLEAN}"
-EVIDENCE, CLEAN_EVIDENCE = f"{OUT_SCHEMA}.recovery_evidence", f"{CLEAN_SCHEMA}.recovery_evidence"
+BRONZE = "workspace.bdcc_f"   # inputs dev_*/full_* (read-only) and the q5_* outputs
+
+
+def out_table(prefix, name):
+    """Q5 table: always workspace.bdcc_f.q5_<...>_<tag>_<name>."""
+    fq = f"{BRONZE}.{prefix}_{TAG}_{name}"
+    assert fq.startswith(f"{BRONZE}.q5_"), f"refusing to use {fq}"
+    return fq
+
+
+EVIDENCE, CLEAN_EVIDENCE = out_table(PREFIX, "recovery_evidence"), out_table(CLEAN, "recovery_evidence")
 
 
 def deduce_stage():
-    """clean_reference: output_schema = clean_schema.
+    """clean_reference: output_prefix = clean_prefix.
     after_repair: 05_failure_point fired the injected failure in this same job_run_id (a Repair run keeps it).
     after_rerun: otherwise (a new run with the same parameters, the failure marker already exists)."""
     if IS_CLEAN:
@@ -95,8 +102,7 @@ CUTOFFS = ["C1", "C2"]
 VOLATILE = {"run_ts", "run_id", "loaded_at", "ingested_at", "created_at", "updated_at", "processed_at"}
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
-spark.sql(f"CREATE SCHEMA IF NOT EXISTS {OUT_SCHEMA}")
-print(f"stage={STAGE} output={OUT_SCHEMA} reference={CLEAN_SCHEMA} dataset={TAG} day={D}")
+print(f"stage={STAGE} output={BRONZE}.{PREFIX}_{TAG}_* reference={BRONZE}.{CLEAN}_{TAG}_* dataset={TAG} day={D}")
 
 # COMMAND ----------
 
@@ -137,7 +143,7 @@ rows = []
 def ev(**kw):
     row = {f.name: None for f in EVIDENCE_SCHEMA.fields}
     row.update(evidence_ts=NOW, job_run_id=P["job_run_id"] or None, task_run_id=P["task_run_id"] or None,
-               stage=STAGE, output_schema=OUT, reference_schema=None if IS_CLEAN else CLEAN,
+               stage=STAGE, output_schema=PREFIX, reference_schema=None if IS_CLEAN else CLEAN,
                dataset_tag=TAG, payment_day=D)
     row.update(kw)
     rows.append(row)
@@ -201,8 +207,8 @@ for fq, (v, ts, op) in bronze_now.items():
 
 ignored_cols = {}
 for t, key in KEYS.items():
-    fq = f"{OUT_SCHEMA}.{TAG}_{t}"
-    ref_fq = f"{CLEAN_SCHEMA}.{TAG}_{t}"
+    fq = out_table(PREFIX, t)
+    ref_fq = out_table(CLEAN, t)
     assert spark.catalog.tableExists(fq), f"{fq} not found"
     v, ts, op = last_commit(fq)
     ignored_cols[t] = sorted(set(spark.table(fq).columns) & VOLATILE)
@@ -249,10 +255,10 @@ if not IS_CLEAN:
     at_failure = {}
     for r in ckpt:
         at_failure.setdefault(r["table_name"], r)   # latest failed checkpoint per table
-    assert at_failure, "no checkpoint with an injected failure in this output_schema"
+    assert at_failure, "no checkpoint with an injected failure for this output_prefix"
     now = {r["table_name"]: r for r in rows if r["check_name"] == "table_fingerprint" and r["cutoff_name"] == "C1"}
     for t in KEYS:
-        fq = f"{OUT_SCHEMA}.{TAG}_{t}"
+        fq = out_table(PREFIX, t)
         c, n = at_failure.get(fq), now[fq]
         published = c is not None and c["row_hash"] is not None
         # A table not yet published at the failure point has no C1 snapshot to compare with
@@ -284,7 +290,7 @@ Q3_QUEUE_D = {"C1": (47739, 11779), "C2": (31115, 31115)}   # cases, blocking ca
 
 if IS_CLEAN and TAG == "full" and D == "2026-01-31":
     mismatches = []
-    dcf = spark.table(f"{OUT_SCHEMA}.full_daily_close_final").where(F.col("payment_day") == D).collect()
+    dcf = spark.table(out_table(PREFIX, "daily_close_final")).where(F.col("payment_day") == D).collect()
     got = {(r["cutoff_name"], r["bank_id"], r["currency_cd"]): r for r in dcf}
     if len(got) != 2 * len(Q3_FULL):
         mismatches.append(f"daily_close_final has {len(got)} closes for D, expected {2 * len(Q3_FULL)}")
@@ -295,7 +301,7 @@ if IS_CLEAN and TAG == "full" and D == "2026-01-31":
             if r is None or (r["n_rows"], r["blocking_case_count"], r["sign_off_decision"]) != (n_rows, blocking, decision):
                 mismatches.append(f"{c} {bank}/{ccy}: got {None if r is None else (r['n_rows'], r['blocking_case_count'], r['sign_off_decision'])}, "
                                   f"expected {(n_rows, blocking, decision)}")
-    q = (spark.table(f"{OUT_SCHEMA}.full_exception_queue").where(F.col("payment_day") == D)
+    q = (spark.table(out_table(PREFIX, "exception_queue")).where(F.col("payment_day") == D)
          .groupBy("cutoff_name").agg(F.count(F.lit(1)).alias("cases"),
                                      F.sum(F.col("is_blocking").cast("long")).alias("blocking"))
          .collect())
@@ -307,7 +313,7 @@ if IS_CLEAN and TAG == "full" and D == "2026-01-31":
                               f"expected {Q3_QUEUE_D.get(r['cutoff_name'])}")
     # Stop before writing any evidence if the clean run does not reproduce the reported Q3 numbers
     assert not mismatches, "Clean run differs from docs/q3.md:\n" + "\n".join(mismatches)
-    ev(check_name="q3_sanity", table_name=f"{OUT_SCHEMA}.full_daily_close_final", passed=True,
+    ev(check_name="q3_sanity", table_name=out_table(PREFIX, "daily_close_final"), passed=True,
        detail=json.dumps({"closes": len(got), "queue_for_D": Q3_QUEUE_D}))
     print("Clean run matches docs/q3.md.")
 
@@ -318,7 +324,7 @@ if IS_CLEAN and TAG == "full" and D == "2026-01-31":
 # COMMAND ----------
 
 for t in KEYS:
-    fq = f"{OUT_SCHEMA}.{TAG}_{t}"
+    fq = out_table(PREFIX, t)
     hist = spark.sql(f"DESCRIBE HISTORY {fq}").select("version", "timestamp", "operation", "operationParameters")
     display(hist.withColumn("table_name", F.lit(fq)))
     for h in hist.orderBy("version").collect():

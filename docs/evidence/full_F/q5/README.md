@@ -4,7 +4,7 @@ Files produced by the Q5 recovery Job (`jobs/q5_recovery_job.json`). Follow the 
 
 | File | Content | How to produce it |
 | --- | --- | --- |
-| `recovery_evidence.csv` | Every row of `workspace.bdcc_f_clean.recovery_evidence` and `workspace.bdcc_f_recovery.recovery_evidence` | Export query in `docs/q5.md`, section 5 |
+| `recovery_evidence.csv` | Every row of `workspace.bdcc_f.q5_clean_full_recovery_evidence` and `workspace.bdcc_f.q5_recovery_full_recovery_evidence` (dev: `q5_clean_dev_…` and `q5_recovery_dev_…`) | Export query in `docs/q5.md`, section 5 |
 | `run2_failed_graph.png` | Run 2 graph: `recon_c1`, `recon_c2` Succeeded, `failure_point` Failed, `exceptions_signoff` and `verify` not run | Screenshot of the run page |
 | `run2_failure_point_output.png` | `failure_point` output: the injected error and the checkpoint table | Screenshot of the task output |
 | `run2_repaired_graph.png` | Run 2 after Repair run: all tasks Succeeded, same run id | Screenshot of the run page |

@@ -9,14 +9,15 @@
 # MAGIC Runs in the Q5 Job after `recon_c2` (the C2 reconciliation is already committed) and before
 # MAGIC `exceptions_signoff` (exception queue and daily close final not yet published for this run).
 # MAGIC
-# MAGIC 1. Always appends a **checkpoint** to `workspace.<output_schema>.recovery_evidence`: row count and
+# MAGIC 1. Always appends a **checkpoint** to `workspace.bdcc_f.<output_prefix>_<tag>_recovery_evidence`: row count and
 # MAGIC    order-independent hash of the C1 and C2 rows of each official output that exists, the table's
 # MAGIC    latest Delta version and commit time, and the Delta version of every bronze input.
-# MAGIC 2. Fails **once**: with `inject_failure = true` and no marker file for `failure_token`, it creates the
-# MAGIC    marker and raises. A Repair run or a new run with the same parameters finds the marker and passes.
+# MAGIC 2. Fails **once**: with `inject_failure = true` and no marker row for (`output_prefix`, `dataset_tag`,
+# MAGIC    `failure_token`) in `workspace.bdcc_f.q5_failure_markers`, it appends the marker and raises. A Repair run or a new run with the same parameters finds the marker and passes.
 # MAGIC    A new `failure_token` reproduces the failure.
 # MAGIC
-# MAGIC Never writes to `workspace.bdcc_f` (Q4 reads it as the reference). Documentation: `docs/q5.md`
+# MAGIC Only writes to `workspace.bdcc_f.q5_*`, never to `dev_*`/`full_*` (Q4 reads them as the reference).
+# MAGIC Documentation: `docs/q5.md`
 
 # COMMAND ----------
 
@@ -28,7 +29,7 @@ from pyspark.sql import functions as F
 from pyspark.sql import types as T
 
 DEFAULTS = {
-    "output_schema": "bdcc_f_recovery",
+    "output_prefix": "q5_recovery",
     "dataset_tag": "dev",
     "payment_day": "2026-01-31",
     "inject_failure": "false",
@@ -41,20 +42,28 @@ for k, v in DEFAULTS.items():
 P = {k: dbutils.widgets.get(k).strip() for k in DEFAULTS}
 assert not any("{{" in P[k] for k in ("job_run_id", "task_run_id")), "job_run_id/task_run_id not resolved: pass them as task parameters"
 
-OUT, TAG, D = P["output_schema"], P["dataset_tag"], P["payment_day"]
+PREFIX, TAG, D = P["output_prefix"], P["dataset_tag"], P["payment_day"]
 INJECT = P["inject_failure"].lower()
 TOKEN = P["failure_token"]
 
-assert OUT != "bdcc_f", "Q5 never writes to workspace.bdcc_f (Q4 reference schema)"
-assert re.fullmatch(r"[A-Za-z0-9_]+", OUT), "output_schema: letters, digits and _ only"
+assert re.fullmatch(r"q5_[a-z0-9_]+", PREFIX), "output_prefix: q5_<letters, digits, _> (never dev_*/full_*)"
 assert TAG in ("dev", "full"), "dataset_tag: dev or full"
 assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", D), "payment_day: YYYY-MM-DD"
 assert INJECT in ("true", "false"), "inject_failure: true or false"
 assert re.fullmatch(r"[A-Za-z0-9_-]+", TOKEN), "failure_token: letters, digits, _ and - only"
 
-BRONZE = "workspace.bdcc_f"   # read-only inputs
-OUT_SCHEMA = f"workspace.{OUT}"
-EVIDENCE = f"{OUT_SCHEMA}.recovery_evidence"
+BRONZE = "workspace.bdcc_f"   # inputs dev_*/full_* (read-only) and the q5_* outputs
+
+
+def out_table(name):
+    """Q5 output table: always workspace.bdcc_f.q5_<...>_<tag>_<name>."""
+    fq = f"{BRONZE}.{PREFIX}_{TAG}_{name}"
+    assert fq.startswith(f"{BRONZE}.q5_"), f"refusing to write {fq}"
+    return fq
+
+
+EVIDENCE = out_table("recovery_evidence")
+MARKERS = f"{BRONZE}.q5_failure_markers"   # one row per (output_prefix, dataset_tag, failure_token) that fired
 OUTPUTS = ["reconciliation", "exception_queue", "daily_close_final"]   # the three official outputs
 SOURCES = ["gateway_requests", "processor_events", "refund_events", "settlement_lines",
            "reference_mappings", "terminal_assignments", "delivery_manifests"]
@@ -63,13 +72,8 @@ CUTOFFS = ["C1", "C2"]
 # current contracts; any present would be left out of the hash and listed in `detail`.
 VOLATILE = {"run_ts", "run_id", "loaded_at", "ingested_at", "created_at", "updated_at", "processed_at"}
 
-MARKER_DIR = f"/Volumes/workspace/{OUT}/recovery"
-MARKER = f"{MARKER_DIR}/{OUT}_{TOKEN}.done"
-
 spark.conf.set("spark.sql.session.timeZone", "UTC")
-spark.sql(f"CREATE SCHEMA IF NOT EXISTS {OUT_SCHEMA}")
-spark.sql(f"CREATE VOLUME IF NOT EXISTS {OUT_SCHEMA}.recovery")
-print(f"output={OUT_SCHEMA} dataset={TAG} day={D} inject_failure={INJECT} token={TOKEN}")
+print(f"output={BRONZE}.{PREFIX}_{TAG}_* dataset={TAG} day={D} inject_failure={INJECT} token={TOKEN}")
 
 # COMMAND ----------
 
@@ -109,7 +113,7 @@ NOW = datetime.now(timezone.utc).replace(tzinfo=None)
 def ev(**kw):
     row = {f.name: None for f in EVIDENCE_SCHEMA.fields}
     row.update(evidence_ts=NOW, job_run_id=P["job_run_id"] or None, task_run_id=P["task_run_id"] or None,
-               stage="checkpoint", output_schema=OUT, dataset_tag=TAG, payment_day=D)
+               stage="checkpoint", output_schema=PREFIX, dataset_tag=TAG, payment_day=D)
     row.update(kw)
     return row
 
@@ -139,11 +143,10 @@ def last_commit(fq):
 
 fire = False
 if INJECT == "true":
-    try:
-        dbutils.fs.ls(MARKER)
-        marker_exists = True
-    except Exception:
-        marker_exists = False
+    marker_exists = spark.catalog.tableExists(MARKERS) and (
+        spark.table(MARKERS)
+        .where((F.col("output_prefix") == PREFIX) & (F.col("dataset_tag") == TAG) & (F.col("failure_token") == TOKEN))
+        .limit(1).count() > 0)
     fire = not marker_exists
 
 rows = []
@@ -154,7 +157,7 @@ for src in SOURCES:
                    last_operation=op, failure_injected=fire, passed=True))
 
 for t in OUTPUTS:
-    fq = f"{OUT_SCHEMA}.{TAG}_{t}"
+    fq = out_table(t)
     if not spark.catalog.tableExists(fq):
         for cut in CUTOFFS:
             rows.append(ev(check_name="table_fingerprint", table_name=fq, cutoff_name=cut,
@@ -169,13 +172,13 @@ for t in OUTPUTS:
                        detail=json.dumps({"exists": True, "ignored_columns": ignored})))
 
 # The point of the failure: the C2 reconciliation of this run must already be committed
-recon = f"{OUT_SCHEMA}.{TAG}_reconciliation"
+recon = out_table("reconciliation")
 c2_rows = next((r["row_count"] for r in rows
                 if r["table_name"] == recon and r["cutoff_name"] == "C2"), None)
 assert c2_rows, f"{recon} has no C2 rows: recon_c2 must commit before this task"
 
 rows.append(ev(check_name="failure_injection", failure_injected=fire, passed=True,
-               detail=json.dumps({"inject_failure": INJECT, "failure_token": TOKEN, "marker": MARKER})))
+               detail=json.dumps({"inject_failure": INJECT, "failure_token": TOKEN, "marker_table": MARKERS})))
 
 checkpoint = spark.createDataFrame(rows, EVIDENCE_SCHEMA)
 checkpoint.write.mode("append").option("mergeSchema", "true").saveAsTable(EVIDENCE)
@@ -184,13 +187,15 @@ display(checkpoint.select("check_name", "table_name", "cutoff_name", "row_count"
 
 # COMMAND ----------
 
-# MAGIC %md ## 3. Injected failure (once per output schema and token)
+# MAGIC %md ## 3. Injected failure (once per output prefix, dataset and token)
 
 # COMMAND ----------
 
 if fire:
-    dbutils.fs.put(MARKER, json.dumps({"job_run_id": P["job_run_id"], "task_run_id": P["task_run_id"],
-                                       "created_utc": NOW.isoformat()}), overwrite=False)
+    (spark.createDataFrame([(PREFIX, TAG, TOKEN, P["job_run_id"] or None, P["task_run_id"] or None, NOW)],
+                           "output_prefix STRING, dataset_tag STRING, failure_token STRING, "
+                           "job_run_id STRING, task_run_id STRING, created_utc TIMESTAMP")
+     .write.mode("append").saveAsTable(MARKERS))
     raise RuntimeError("Injected failure after C2 reconciliation commit")
 
-print("No failure injected:", "inject_failure=false" if INJECT == "false" else f"marker exists ({MARKER})")
+print("No failure injected:", "inject_failure=false" if INJECT == "false" else f"marker exists ({MARKERS}: {PREFIX}, {TAG}, {TOKEN})")

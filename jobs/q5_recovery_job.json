@@ -14,8 +14,8 @@
     { "name": "dataset_tag", "default": "full" },
     { "name": "payment_day", "default": "2026-01-31" },
     { "name": "window_start", "default": "2026-01-25" },
-    { "name": "output_schema", "default": "bdcc_f_recovery" },
-    { "name": "clean_schema", "default": "bdcc_f_clean" },
+    { "name": "output_prefix", "default": "q5_recovery" },
+    { "name": "clean_prefix", "default": "q5_clean" },
     { "name": "inject_failure", "default": "false" },
     { "name": "failure_token", "default": "demo1" }
   ],

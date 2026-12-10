@@ -1,6 +1,6 @@
 ## Q5. Can the bank recover a partial publication and reproduce both closes?
 
-**Conclusion for the on-call engineer.** Yes. When the close Job fails after the C2 reconciliation has committed and before the exception queue and the daily close final are published, use **Repair run** on the failed run. No parameter has to change and nothing has to be deleted. The repaired outputs match a clean run exactly, with no duplicated rows. Running the whole Job again with the same parameters gives the same result. The C1 snapshot is unchanged throughout: its hash at the failure point equals the hash after the repair, after the rerun and in the clean run. Full release, D = 2026-01-31: clean run [[PREENCHER: run_id]], failed and repaired run [[PREENCHER: run_id]], rerun [[PREENCHER: run_id]].
+**Conclusion for the on-call engineer.** Yes. When the close Job fails after the C2 reconciliation has committed and before the exception queue and the daily close final are published, use **Repair run** on the failed run. No parameter has to change and nothing has to be deleted. The repaired outputs match a clean run exactly, with no duplicated rows. Running the whole Job again with the same parameters gives the same result. The C1 snapshot is unchanged throughout: the C1 hash of the reconciliation at the failure point equals its hash after the repair, after the rerun and in the clean run, and the C1 rows of the exception queue and the daily close final, published only after the repair, equal the clean run. Full release, D = 2026-01-31: clean run 730562776275369, failed and repaired run 962048288203774 (repair 727722122090404), rerun 263504759324208.
 
 **Job and failure.** A five-task serverless Job runs in series:
 
@@ -13,8 +13,8 @@ Every input is a job parameter (dataset, payment day, window, output prefix, cle
 
 The partial state at the failure:
 
-- `q5_recovery_full_reconciliation` already held the new C2 rows: [[PREENCHER]] rows, Delta version [[PREENCHER]].
-- `q5_recovery_full_exception_queue` and `q5_recovery_full_daily_close_final` had not been published: [[PREENCHER: "did not exist" / version and time]].
+- `q5_recovery_full_reconciliation` already held the new C2 rows: 998,320 rows, Delta version 1, committed at 2026-12-10 19:04:06 UTC (C1: 1,003,447 rows, same version).
+- `q5_recovery_full_exception_queue` and `q5_recovery_full_daily_close_final` had not been published: neither table existed yet.
 
 The failed task then recorded a marker row in `q5_failure_markers`, so the Repair run and a later run with the same parameters pass. [Run graph after the failure](evidence/full_F/q5/run2_failed_graph.png) · [Checkpoint](evidence/full_F/q5/run2_failure_point_output.png)
 
@@ -22,16 +22,16 @@ The failed task then recorded a marker row in `q5_failure_markers`, so the Repai
 
 | Output | Cutoff | Rows clean | Rows repaired | Rows rerun | Duplicate keys (repair / rerun) | EXCEPT ALL clean→out / out→clean (repair) | EXCEPT ALL (rerun) | Hash equal to clean |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `full_reconciliation` | C1 | [[PREENCHER]] | [[PREENCHER]] | [[PREENCHER]] | [[PREENCHER]] / [[PREENCHER]] | [[PREENCHER]] / [[PREENCHER]] | [[PREENCHER]] / [[PREENCHER]] | [[PREENCHER]] |
-| `full_reconciliation` | C2 | [[PREENCHER]] | [[PREENCHER]] | [[PREENCHER]] | [[PREENCHER]] / [[PREENCHER]] | [[PREENCHER]] / [[PREENCHER]] | [[PREENCHER]] / [[PREENCHER]] | [[PREENCHER]] |
-| `full_exception_queue` | C1 | [[PREENCHER]] | [[PREENCHER]] | [[PREENCHER]] | [[PREENCHER]] / [[PREENCHER]] | [[PREENCHER]] / [[PREENCHER]] | [[PREENCHER]] / [[PREENCHER]] | [[PREENCHER]] |
-| `full_exception_queue` | C2 | [[PREENCHER]] | [[PREENCHER]] | [[PREENCHER]] | [[PREENCHER]] / [[PREENCHER]] | [[PREENCHER]] / [[PREENCHER]] | [[PREENCHER]] / [[PREENCHER]] | [[PREENCHER]] |
-| `full_daily_close_final` | C1 | [[PREENCHER]] | [[PREENCHER]] | [[PREENCHER]] | [[PREENCHER]] / [[PREENCHER]] | [[PREENCHER]] / [[PREENCHER]] | [[PREENCHER]] / [[PREENCHER]] | [[PREENCHER]] |
-| `full_daily_close_final` | C2 | [[PREENCHER]] | [[PREENCHER]] | [[PREENCHER]] | [[PREENCHER]] / [[PREENCHER]] | [[PREENCHER]] / [[PREENCHER]] | [[PREENCHER]] / [[PREENCHER]] | [[PREENCHER]] |
+| `full_reconciliation` | C1 | 1,003,447 | 1,003,447 | 1,003,447 | 0 / 0 | 0 / 0 | 0 / 0 | yes |
+| `full_reconciliation` | C2 | 998,320 | 998,320 | 998,320 | 0 / 0 | 0 / 0 | 0 / 0 | yes |
+| `full_exception_queue` | C1 | 47,739 | 47,739 | 47,739 | 0 / 0 | 0 / 0 | 0 / 0 | yes |
+| `full_exception_queue` | C2 | 110,529 | 110,529 | 110,529 | 0 / 0 | 0 / 0 | 0 / 0 | yes |
+| `full_daily_close_final` | C1 | 9 | 9 | 9 | 0 / 0 | 0 / 0 | 0 / 0 | yes |
+| `full_daily_close_final` | C2 | 9 | 9 | 9 | 0 / 0 | 0 / 0 | 0 / 0 | yes |
 
 Exact agreement means zero rows in both `EXCEPT ALL` directions, equal row counts and equal hashes. The hash is the sum of `xxhash64` over all columns: it does not depend on row order and changes if a row is duplicated. No column was excluded, because the outputs carry no execution timestamps.
 
-The clean run reproduces the reported Q3 sign-off: all 18 closes for D match on rows, blocking cases and decision, with 31,115 blocking cases at C2 and BANK05/EUR on SIGN_OFF at both cutoffs. Every bronze table had the same Delta version in all runs ([[PREENCHER: versions]]). [Recovery evidence](evidence/full_F/q5/recovery_evidence.csv)
+The clean run reproduces the reported Q3 sign-off: all 18 closes for D match on rows, blocking cases and decision, with 31,115 blocking cases at C2 and BANK05/EUR on SIGN_OFF at both cutoffs. Every bronze table had the same Delta version in all runs (version 0 for all seven `full_*` sources, checked in 7 evidence rows each). [Recovery evidence](evidence/full_F/q5/recovery_evidence.csv)
 
 **Why recovery is safe.** No output is appended to:
 
@@ -44,8 +44,8 @@ Re-executing a task therefore replaces the rows it owns instead of adding to the
 
 | Output | Failure checkpoint | After repair | After rerun | Clean |
 | --- | --- | --- | --- | --- |
-| `full_reconciliation` | [[PREENCHER]] | [[PREENCHER]] | [[PREENCHER]] | [[PREENCHER]] |
-| `full_exception_queue` | [[PREENCHER: hash or "not yet published"]] | [[PREENCHER]] | [[PREENCHER]] | [[PREENCHER]] |
-| `full_daily_close_final` | [[PREENCHER: hash or "not yet published"]] | [[PREENCHER]] | [[PREENCHER]] | [[PREENCHER]] |
+| `full_reconciliation` | -870106729340644478877 | -870106729340644478877 | -870106729340644478877 | -870106729340644478877 |
+| `full_exception_queue` | not yet published | -2136648666708595613754 | -2136648666708595613754 | -2136648666708595613754 |
+| `full_daily_close_final` | not yet published | 10974126248340763654 | 10974126248340763654 | 10974126248340763654 |
 
 **Operating rule.** If the Job stops after a partial publication, repair the run. Do not delete or edit the outputs by hand. The `verify` task fails the Job unless the outputs match the clean reference, so a successful repaired run is the signal that the close can be republished. [Repaired run](evidence/full_F/q5/run2_repaired_graph.png) · [Rerun](evidence/full_F/q5/run3_rerun_graph.png)

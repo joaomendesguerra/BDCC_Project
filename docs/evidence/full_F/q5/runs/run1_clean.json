@@ -1,0 +1,293 @@
+{
+  "cleanup_duration": 0,
+  "creator_user_name": "<user>",
+  "effective_performance_target": "PERFORMANCE_OPTIMIZED",
+  "end_time": 1796929250867,
+  "execution_duration": 0,
+  "job_id": 660379266044948,
+  "job_parameters": [
+    {
+      "default": "full",
+      "name": "dataset_tag",
+      "value": "full"
+    },
+    {
+      "default": "2026-01-31",
+      "name": "payment_day"
+    },
+    {
+      "default": "2026-01-25",
+      "name": "window_start"
+    },
+    {
+      "default": "q5_recovery",
+      "name": "output_prefix",
+      "value": "q5_clean"
+    },
+    {
+      "default": "q5_clean",
+      "name": "clean_prefix",
+      "value": "q5_clean"
+    },
+    {
+      "default": "false",
+      "name": "inject_failure",
+      "value": "false"
+    },
+    {
+      "default": "demo1",
+      "name": "failure_token",
+      "value": "demo1"
+    }
+  ],
+  "job_run_id": 730562776275369,
+  "number_in_job": 730562776275369,
+  "original_attempt_run_id": 730562776275369,
+  "repair_history": [
+    {
+      "effective_performance_target": "PERFORMANCE_OPTIMIZED",
+      "end_time": 1796929250867,
+      "start_time": 1796928986016,
+      "state": {
+        "life_cycle_state": "TERMINATED",
+        "result_state": "SUCCESS",
+        "state_message": "",
+        "user_cancelled_or_timedout": false
+      },
+      "status": {
+        "state": "TERMINATED",
+        "termination_details": {
+          "code": "SUCCESS",
+          "message": "",
+          "type": "SUCCESS"
+        }
+      },
+      "task_run_ids": [
+        766967257512991,
+        495927849928220,
+        1125782516244844,
+        779529858979540,
+        328488304456917
+      ],
+      "type": "ORIGINAL"
+    }
+  ],
+  "run_duration": 264851,
+  "run_id": 730562776275369,
+  "run_name": "bdcc_f_q5_recovery",
+  "run_page_url": "https://dbc-6ff01f56-d8dc.cloud.databricks.com/?o=7474656465307077#job/660379266044948/run/730562776275369",
+  "run_type": "JOB_RUN",
+  "setup_duration": 0,
+  "start_time": 1796928986016,
+  "state": {
+    "life_cycle_state": "TERMINATED",
+    "result_state": "SUCCESS",
+    "state_message": "",
+    "user_cancelled_or_timedout": false
+  },
+  "status": {
+    "state": "TERMINATED",
+    "termination_details": {
+      "code": "SUCCESS",
+      "message": "",
+      "type": "SUCCESS"
+    }
+  },
+  "tasks": [
+    {
+      "attempt_number": 0,
+      "cleanup_duration": 0,
+      "depends_on": [
+        {
+          "task_key": "recon_c2"
+        }
+      ],
+      "description": "Checkpoint of the partial state; raises once when inject_failure = true",
+      "effective_performance_target": "PERFORMANCE_OPTIMIZED",
+      "end_time": 1796929190682,
+      "execution_duration": 19000,
+      "notebook_task": {
+        "base_parameters": {
+          "job_run_id": "{{job.run_id}}",
+          "task_run_id": "{{task.run_id}}"
+        },
+        "notebook_path": "/Workspace/Users/<user>/BDCC_Project/notebooks/05_failure_point",
+        "source": "WORKSPACE"
+      },
+      "run_id": 766967257512991,
+      "run_if": "ALL_SUCCESS",
+      "run_page_url": "https://dbc-6ff01f56-d8dc.cloud.databricks.com/?o=7474656465307077#job/660379266044948/run/766967257512991",
+      "setup_duration": 1000,
+      "start_time": 1796929170514,
+      "state": {
+        "life_cycle_state": "TERMINATED",
+        "result_state": "SUCCESS",
+        "state_message": "",
+        "user_cancelled_or_timedout": false
+      },
+      "status": {
+        "state": "TERMINATED",
+        "termination_details": {
+          "code": "SUCCESS",
+          "message": "",
+          "type": "SUCCESS"
+        }
+      },
+      "task_key": "failure_point"
+    },
+    {
+      "attempt_number": 0,
+      "cleanup_duration": 0,
+      "depends_on": [
+        {
+          "task_key": "failure_point"
+        }
+      ],
+      "description": "03_exceptions_and_signoff: rebuilds exception_queue and daily_close_final",
+      "effective_performance_target": "PERFORMANCE_OPTIMIZED",
+      "end_time": 1796929219463,
+      "execution_duration": 27000,
+      "notebook_task": {
+        "notebook_path": "/Workspace/Users/<user>/BDCC_Project/notebooks/03_exceptions_and_signoff",
+        "source": "WORKSPACE"
+      },
+      "run_id": 495927849928220,
+      "run_if": "ALL_SUCCESS",
+      "run_page_url": "https://dbc-6ff01f56-d8dc.cloud.databricks.com/?o=7474656465307077#job/660379266044948/run/495927849928220",
+      "setup_duration": 1000,
+      "start_time": 1796929191079,
+      "state": {
+        "life_cycle_state": "TERMINATED",
+        "result_state": "SUCCESS",
+        "state_message": "",
+        "user_cancelled_or_timedout": false
+      },
+      "status": {
+        "state": "TERMINATED",
+        "termination_details": {
+          "code": "SUCCESS",
+          "message": "",
+          "type": "SUCCESS"
+        }
+      },
+      "task_key": "exceptions_signoff"
+    },
+    {
+      "attempt_number": 0,
+      "cleanup_duration": 0,
+      "depends_on": [
+        {
+          "task_key": "recon_c1"
+        }
+      ],
+      "description": "02_reconciliation for C2: runs after C1 so the two writes to the same Delta tables never overlap",
+      "effective_performance_target": "PERFORMANCE_OPTIMIZED",
+      "end_time": 1796929170163,
+      "execution_duration": 87000,
+      "notebook_task": {
+        "base_parameters": {
+          "cutoff_name": "C2"
+        },
+        "notebook_path": "/Workspace/Users/<user>/BDCC_Project/notebooks/02_reconciliation",
+        "source": "WORKSPACE"
+      },
+      "run_id": 1125782516244844,
+      "run_if": "ALL_SUCCESS",
+      "run_page_url": "https://dbc-6ff01f56-d8dc.cloud.databricks.com/?o=7474656465307077#job/660379266044948/run/1125782516244844",
+      "setup_duration": 1000,
+      "start_time": 1796929081362,
+      "state": {
+        "life_cycle_state": "TERMINATED",
+        "result_state": "SUCCESS",
+        "state_message": "",
+        "user_cancelled_or_timedout": false
+      },
+      "status": {
+        "state": "TERMINATED",
+        "termination_details": {
+          "code": "SUCCESS",
+          "message": "",
+          "type": "SUCCESS"
+        }
+      },
+      "task_key": "recon_c2"
+    },
+    {
+      "attempt_number": 0,
+      "cleanup_duration": 0,
+      "depends_on": [
+        {
+          "task_key": "exceptions_signoff"
+        }
+      ],
+      "description": "05_verify_recovery: exact agreement with the clean run, no duplicates, C1 preserved",
+      "effective_performance_target": "PERFORMANCE_OPTIMIZED",
+      "end_time": 1796929250330,
+      "execution_duration": 28000,
+      "notebook_task": {
+        "base_parameters": {
+          "job_run_id": "{{job.run_id}}",
+          "task_run_id": "{{task.run_id}}"
+        },
+        "notebook_path": "/Workspace/Users/<user>/BDCC_Project/notebooks/05_verify_recovery",
+        "source": "WORKSPACE"
+      },
+      "run_id": 779529858979540,
+      "run_if": "ALL_SUCCESS",
+      "run_page_url": "https://dbc-6ff01f56-d8dc.cloud.databricks.com/?o=7474656465307077#job/660379266044948/run/779529858979540",
+      "setup_duration": 2000,
+      "start_time": 1796929220019,
+      "state": {
+        "life_cycle_state": "TERMINATED",
+        "result_state": "SUCCESS",
+        "state_message": "",
+        "user_cancelled_or_timedout": false
+      },
+      "status": {
+        "state": "TERMINATED",
+        "termination_details": {
+          "code": "SUCCESS",
+          "message": "",
+          "type": "SUCCESS"
+        }
+      },
+      "task_key": "verify"
+    },
+    {
+      "attempt_number": 0,
+      "cleanup_duration": 0,
+      "description": "02_reconciliation for C1: replaces only cutoff C1 in the window",
+      "effective_performance_target": "PERFORMANCE_OPTIMIZED",
+      "end_time": 1796929081009,
+      "execution_duration": 92000,
+      "notebook_task": {
+        "base_parameters": {
+          "cutoff_name": "C1"
+        },
+        "notebook_path": "/Workspace/Users/<user>/BDCC_Project/notebooks/02_reconciliation",
+        "source": "WORKSPACE"
+      },
+      "run_id": 328488304456917,
+      "run_if": "ALL_SUCCESS",
+      "run_page_url": "https://dbc-6ff01f56-d8dc.cloud.databricks.com/?o=7474656465307077#job/660379266044948/run/328488304456917",
+      "setup_duration": 2000,
+      "start_time": 1796928986051,
+      "state": {
+        "life_cycle_state": "TERMINATED",
+        "result_state": "SUCCESS",
+        "state_message": "",
+        "user_cancelled_or_timedout": false
+      },
+      "status": {
+        "state": "TERMINATED",
+        "termination_details": {
+          "code": "SUCCESS",
+          "message": "",
+          "type": "SUCCESS"
+        }
+      },
+      "task_key": "recon_c1"
+    }
+  ],
+  "trigger": "ONE_TIME"
+}

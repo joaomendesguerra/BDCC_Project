@@ -1,0 +1,87 @@
+{
+  "name": "bdcc_f_q5_recovery",
+  "description": "Q5: recover a partial publication and reproduce both closes. Replace REPO_PATH with the Git folder path, e.g. /Workspace/Users/<email>/BDCC_Project. See docs/q5.md.",
+  "max_concurrent_runs": 1,
+  "timeout_seconds": 0,
+  "queue": {
+    "enabled": true
+  },
+  "tags": {
+    "project": "bdcc_f",
+    "question": "q5"
+  },
+  "parameters": [
+    { "name": "dataset_tag", "default": "full" },
+    { "name": "payment_day", "default": "2026-01-31" },
+    { "name": "window_start", "default": "2026-01-25" },
+    { "name": "output_prefix", "default": "q5_recovery" },
+    { "name": "clean_prefix", "default": "q5_clean" },
+    { "name": "inject_failure", "default": "false" },
+    { "name": "failure_token", "default": "demo1" }
+  ],
+  "tasks": [
+    {
+      "task_key": "recon_c1",
+      "description": "02_reconciliation for C1: replaces only cutoff C1 in the window",
+      "notebook_task": {
+        "notebook_path": "REPO_PATH/notebooks/02_reconciliation",
+        "source": "WORKSPACE",
+        "base_parameters": { "cutoff_name": "C1" }
+      },
+      "max_retries": 0,
+      "disable_auto_optimization": true,
+      "timeout_seconds": 7200
+    },
+    {
+      "task_key": "recon_c2",
+      "description": "02_reconciliation for C2: runs after C1 so the two writes to the same Delta tables never overlap",
+      "depends_on": [ { "task_key": "recon_c1" } ],
+      "notebook_task": {
+        "notebook_path": "REPO_PATH/notebooks/02_reconciliation",
+        "source": "WORKSPACE",
+        "base_parameters": { "cutoff_name": "C2" }
+      },
+      "max_retries": 0,
+      "disable_auto_optimization": true,
+      "timeout_seconds": 7200
+    },
+    {
+      "task_key": "failure_point",
+      "description": "Checkpoint of the partial state; raises once when inject_failure = true",
+      "depends_on": [ { "task_key": "recon_c2" } ],
+      "notebook_task": {
+        "notebook_path": "REPO_PATH/notebooks/05_failure_point",
+        "source": "WORKSPACE",
+        "base_parameters": { "job_run_id": "{{job.run_id}}", "task_run_id": "{{task.run_id}}" }
+      },
+      "max_retries": 0,
+      "disable_auto_optimization": true,
+      "timeout_seconds": 3600
+    },
+    {
+      "task_key": "exceptions_signoff",
+      "description": "03_exceptions_and_signoff: rebuilds exception_queue and daily_close_final",
+      "depends_on": [ { "task_key": "failure_point" } ],
+      "notebook_task": {
+        "notebook_path": "REPO_PATH/notebooks/03_exceptions_and_signoff",
+        "source": "WORKSPACE"
+      },
+      "max_retries": 0,
+      "disable_auto_optimization": true,
+      "timeout_seconds": 7200
+    },
+    {
+      "task_key": "verify",
+      "description": "05_verify_recovery: exact agreement with the clean run, no duplicates, C1 preserved",
+      "depends_on": [ { "task_key": "exceptions_signoff" } ],
+      "notebook_task": {
+        "notebook_path": "REPO_PATH/notebooks/05_verify_recovery",
+        "source": "WORKSPACE",
+        "base_parameters": { "job_run_id": "{{job.run_id}}", "task_run_id": "{{task.run_id}}" }
+      },
+      "max_retries": 0,
+      "disable_auto_optimization": true,
+      "timeout_seconds": 7200
+    }
+  ]
+}

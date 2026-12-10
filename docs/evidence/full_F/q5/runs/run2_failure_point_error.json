@@ -1,0 +1,109 @@
+{
+  "error": "RuntimeError: Injected failure after C2 reconciliation commit",
+  "error_trace": "\u001b[31m---------------------------------------------------------------------------\u001b[39m\n\u001b[31mRuntimeError\u001b[39m                              Traceback (most recent call last)\n\u001b[36mFile\u001b[39m\u001b[36m \u001b[39m\u001b[32m\u003ccommand-5415563982171574\u003e\u001b[39m\u001b[32m, line 6\u001b[39m\n\u001b[32m      1\u001b[39m \u001b[38;5;28;01mif\u001b[39;00m fire:\n\u001b[32m      2\u001b[39m     (spark.createDataFrame([(PREFIX, TAG, TOKEN, P[\u001b[33m\"\u001b[39m\u001b[33mjob_run_id\u001b[39m\u001b[33m\"\u001b[39m] \u001b[38;5;129;01mor\u001b[39;00m \u001b[38;5;28;01mNone\u001b[39;00m, P[\u001b[33m\"\u001b[39m\u001b[33mtask_run_id\u001b[39m\u001b[33m\"\u001b[39m] \u001b[38;5;129;01mor\u001b[39;00m \u001b[38;5;28;01mNone\u001b[39;00m, NOW)],\n\u001b[32m      3\u001b[39m                            \u001b[33m\"\u001b[39m\u001b[33moutput_prefix STRING, dataset_tag STRING, failure_token STRING, \u001b[39m\u001b[33m\"\u001b[39m\n\u001b[32m      4\u001b[39m                            \u001b[33m\"\u001b[39m\u001b[33mjob_run_id STRING, task_run_id STRING, created_utc TIMESTAMP\u001b[39m\u001b[33m\"\u001b[39m)\n\u001b[32m      5\u001b[39m      .write.mode(\u001b[33m\"\u001b[39m\u001b[33mappend\u001b[39m\u001b[33m\"\u001b[39m).saveAsTable(MARKERS))\n\u001b[32m----\u003e \u001b[39m\u001b[32m6\u001b[39m     \u001b[38;5;28;01mraise\u001b[39;00m \u001b[38;5;167;01mRuntimeError\u001b[39;00m(\u001b[33m\"\u001b[39m\u001b[33mInjected failure after C2 reconciliation commit\u001b[39m\u001b[33m\"\u001b[39m)\n\u001b[32m      8\u001b[39m \u001b[38;5;28mprint\u001b[39m(\u001b[33m\"\u001b[39m\u001b[33mNo failure injected:\u001b[39m\u001b[33m\"\u001b[39m, \u001b[33m\"\u001b[39m\u001b[33minject_failure=false\u001b[39m\u001b[33m\"\u001b[39m \u001b[38;5;28;01mif\u001b[39;00m INJECT == \u001b[33m\"\u001b[39m\u001b[33mfalse\u001b[39m\u001b[33m\"\u001b[39m \u001b[38;5;28;01melse\u001b[39;00m \u001b[33mf\u001b[39m\u001b[33m\"\u001b[39m\u001b[33mmarker exists (\u001b[39m\u001b[38;5;132;01m{\u001b[39;00mMARKERS\u001b[38;5;132;01m}\u001b[39;00m\u001b[33m: \u001b[39m\u001b[38;5;132;01m{\u001b[39;00mPREFIX\u001b[38;5;132;01m}\u001b[39;00m\u001b[33m, \u001b[39m\u001b[38;5;132;01m{\u001b[39;00mTAG\u001b[38;5;132;01m}\u001b[39;00m\u001b[33m, \u001b[39m\u001b[38;5;132;01m{\u001b[39;00mTOKEN\u001b[38;5;132;01m}\u001b[39;00m\u001b[33m)\u001b[39m\u001b[33m\"\u001b[39m)\n\n\u001b[31mRuntimeError\u001b[39m: Injected failure after C2 reconciliation commit",
+  "metadata": {
+    "cleanup_duration": 0,
+    "creator_user_name": "<user>",
+    "description": "Checkpoint of the partial state; raises once when inject_failure = true",
+    "effective_performance_target": "PERFORMANCE_OPTIMIZED",
+    "end_time": 1796929476110,
+    "execution_duration": 20000,
+    "job_id": 660379266044948,
+    "job_parameters": [
+      {
+        "default": "full",
+        "name": "dataset_tag",
+        "value": "full"
+      },
+      {
+        "default": "2026-01-31",
+        "name": "payment_day"
+      },
+      {
+        "default": "2026-01-25",
+        "name": "window_start"
+      },
+      {
+        "default": "q5_recovery",
+        "name": "output_prefix",
+        "value": "q5_recovery"
+      },
+      {
+        "default": "q5_clean",
+        "name": "clean_prefix",
+        "value": "q5_clean"
+      },
+      {
+        "default": "false",
+        "name": "inject_failure",
+        "value": "true"
+      },
+      {
+        "default": "demo1",
+        "name": "failure_token",
+        "value": "demo1"
+      }
+    ],
+    "job_run_id": 962048288203774,
+    "number_in_job": 875484370386621,
+    "original_attempt_run_id": 875484370386621,
+    "run_id": 875484370386621,
+    "run_name": "failure_point",
+    "run_page_url": "https://dbc-6ff01f56-d8dc.cloud.databricks.com/?o=7474656465307077#job/660379266044948/run/875484370386621",
+    "run_type": "JOB_RUN",
+    "setup_duration": 2000,
+    "start_time": 1796929453921,
+    "state": {
+      "life_cycle_state": "TERMINATED",
+      "result_state": "FAILED",
+      "state_message": "Workload failed, see run output for details",
+      "user_cancelled_or_timedout": false
+    },
+    "status": {
+      "state": "TERMINATED",
+      "termination_details": {
+        "code": "RUN_EXECUTION_ERROR",
+        "message": "Workload failed, see run output for details",
+        "type": "CLIENT_ERROR"
+      }
+    },
+    "tasks": [
+      {
+        "attempt_number": 0,
+        "cleanup_duration": 0,
+        "effective_performance_target": "PERFORMANCE_OPTIMIZED",
+        "end_time": 1796929476110,
+        "execution_duration": 20000,
+        "notebook_task": {
+          "base_parameters": {
+            "job_run_id": "{{job.run_id}}",
+            "task_run_id": "{{task.run_id}}"
+          },
+          "notebook_path": "/Workspace/Users/<user>/BDCC_Project/notebooks/05_failure_point",
+          "source": "WORKSPACE"
+        },
+        "run_id": 875484370386621,
+        "run_page_url": "https://dbc-6ff01f56-d8dc.cloud.databricks.com/?o=7474656465307077#job/660379266044948/run/875484370386621",
+        "setup_duration": 2000,
+        "start_time": 1796929453921,
+        "state": {
+          "life_cycle_state": "TERMINATED",
+          "result_state": "FAILED",
+          "state_message": "Workload failed, see run output for details",
+          "user_cancelled_or_timedout": false
+        },
+        "status": {
+          "state": "TERMINATED",
+          "termination_details": {
+            "code": "RUN_EXECUTION_ERROR",
+            "message": "Workload failed, see run output for details",
+            "type": "CLIENT_ERROR"
+          }
+        },
+        "task_key": "failure_point"
+      }
+    ],
+    "trigger": "ONE_TIME"
+  },
+  "notebook_output": {}
+}

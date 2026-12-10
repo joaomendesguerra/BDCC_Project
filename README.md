@@ -106,3 +106,15 @@ docker run --rm --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,size=4g,mode=1777 \
 ```
 
 The output is `data_quality_checks.csv`. The temporary mount provides scratch space for DuckDB in the validation container. Each count is scoped to the raw extract or to the specified payment day at a cutoff. To reproduce the development evidence, substitute `data/development_F` and use a separate output directory.
+
+## Q5 recovery job
+
+The Databricks Job is defined in [`jobs/q5_recovery_job.json`](jobs/q5_recovery_job.json). Replace the five occurrences of `REPO_PATH` with the path of the workspace Git folder, for example `/Workspace/Users/<email>/BDCC_Project`, then create the Job from the JSON in the UI or with the CLI:
+
+```bash
+databricks jobs create --json @jobs/q5_recovery_job.json
+```
+
+The Job reads the bronze tables in `workspace.bdcc_f` and writes only tables named `workspace.bdcc_f.q5_<clean|recovery>_<tag>_*`. Run the clean run first, then the run with the injected failure, its Repair run and the rerun, first with `dataset_tag = dev` and then with `full`. [`docs/q5.md`](docs/q5.md) gives the parameters of each run and the Repair steps. A Repair through the CLI must send the original run's `job_parameters`.
+
+The full-release evidence is in [`docs/evidence/full_F/q5/`](docs/evidence/full_F/q5/): the recovery evidence table, a task-level run summary and the `get-run` records. The report section is [`docs/q5-report-section.md`](docs/q5-report-section.md).

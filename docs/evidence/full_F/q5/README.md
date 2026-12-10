@@ -25,14 +25,17 @@ In the `runs/*.json` files the user's email (run owner and workspace paths) is r
 
 ## Screenshots
 
-| File | Content | How to produce it |
-| --- | --- | --- |
-| `run2_failed_graph.png` | Run 2 graph, original attempt: `recon_c1`, `recon_c2` Succeeded, `failure_point` Failed, `exceptions_signoff` and `verify` not run | Screenshot of the run page |
-| `run2_failure_point_output.png` | `failure_point` output: the injected error and the checkpoint table | Screenshot of the task output |
-| `run2_repaired_graph.png` | Run 2 after Repair run: all tasks Succeeded, same run id | Screenshot of the run page |
-| `run2_repair_verify.png` | `verify` result table with stage `after_repair` | Screenshot of the task output |
-| `run3_rerun_graph.png` | Run 3 graph: all tasks Succeeded | Screenshot of the run page |
-| `run3_rerun_verify.png` | `verify` result table with stage `after_rerun` | Screenshot of the task output |
-| `run1_clean_verify.png` (optional) | `verify` output of the clean run with "Clean run matches docs/q3.md." | Screenshot of the task output |
+Taken in the Databricks UI on 2026-12-10. Where a table was wider than the screen, the parts were captured at the same scroll position and joined side by side or one above the other.
+
+| File | Content |
+| --- | --- |
+| `run2_failed_graph.png` | Run 2, Timeline view: `recon_c1` and `recon_c2` succeed, `failure_point` fails (red), `exceptions_signoff` and `verify` are Skipped, then the repair reruns the last three tasks and they succeed |
+| `run2_failure_point_output.png` | `failure_point`, original attempt (task run 875484370386621): the checkpoint table (bronze tables at Delta version 0, `q5_recovery_full_reconciliation` at version 1 with the C1 and C2 rows, exception queue and daily close final not yet published) and, below it, the cell that writes the marker and raises `RuntimeError: Injected failure after C2 reconciliation commit` |
+| `run2_repaired_graph.png` | Run 2 graph after the repair: all five tasks Succeeded, with 2 attempts for `failure_point`, `exceptions_signoff` and `verify` |
+| `run2_repair_verify.png` | `verify` after the repair (task run 423685866575466): stage `after_repair`, row counts equal to the clean reference, `duplicate_keys`, `missing_vs_reference` and `extra_vs_reference` 0 for every `table_fingerprint` row, `passed = true` on all 16 rows shown |
+| `run3_rerun_graph.png` | Run 3 graph: all five tasks Succeeded, one attempt each |
+| `run3_rerun_verify.png` | `verify` of Run 3 (task run 622617386858275): the same table with stage `after_rerun`, all comparisons 0 and `passed = true` |
+
+The `detail` column and the `table_history` rows are not in the screenshots; they are in `recovery_evidence.csv`. A screenshot of the clean run's `Clean run matches docs/q3.md.` line was not taken: the `q3_sanity` row in `recovery_evidence.csv` records the same check.
 
 The run ids, task run ids, UTC start and end times and task states of the dev and full cycles are also in the run table of `docs/q5.md`. The dev cycle was run first and passed; its evidence stays in `workspace.bdcc_f.q5_*_dev_recovery_evidence` and was not exported.

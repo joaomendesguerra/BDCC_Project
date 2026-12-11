@@ -16,7 +16,7 @@ In the `runs/*.json` files the user's email (run owner and workspace paths) is r
 
 | File | Content | How it was produced |
 | --- | --- | --- |
-| `recovery_evidence.csv` | Every row of `workspace.bdcc_f.q5_clean_full_recovery_evidence` and `workspace.bdcc_f.q5_recovery_full_recovery_evidence` (118 rows) | Export query in the [recovery runbook](../../../../project_guide.md#q5-recovery-job) |
+| `recovery_evidence.csv` | Every row of `workspace.bdcc_f.q5_clean_full_recovery_evidence` and `workspace.bdcc_f.q5_recovery_full_recovery_evidence` (118 rows) | SQL export of the two evidence tables listed in this row |
 | `run_summary.csv` | One row per task and attempt: run, `run_id`, `repair_id` (empty for the original attempt), `task_key`, attempt, `task_run_id`, state, result state, start and end (UTC). Shows `failure_point` FAILED in the original attempt of Run 2, `exceptions_signoff` and `verify` SKIPPED (`UPSTREAM_FAILED`) in that attempt, and all three SUCCESS in repair 727722122090404 | Built from the `runs/*.json` files |
 | `runs/run1_clean.json` | `databricks jobs get-run 730562776275369 --include-history` | CLI, read-only |
 | `runs/run2_failed_repaired.json` | `databricks jobs get-run 962048288203774 --include-history`, with the repair history | CLI, read-only |

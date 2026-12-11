@@ -1,13 +1,48 @@
 # BDCC Project — Group F
 
+Payment reconciliation close for release F (payment day D = 2026-01-31, cutoffs C1 = 2026-02-01 08:00 UTC and C2 = 2026-02-02 08:00 UTC, investigation window 25–31 January 2026). MSc in Data Science and Advanced Analytics, NOVA IMS.
+
+## Group members
+
+| Name | Student number |
+| --- | --- |
+| João Guerra | 20260652 |
+| Diogo Dias | 20260507 |
+| Laura Estevens | 20260514 |
+| Filipa Balasteiro | 20260667 |
+| Pedro Correia | 20260638 |
+| Marta Rosas | 20260651 |
+
+## Answers and documentation
+
+| Question | Documentation | Code |
+| --- | --- | --- |
+| Q1. Which sources and keys can Finance trust? | [`docs/q1.md`](docs/q1.md) | [`validation/`](validation/) (Docker) |
+| Q2. How much should have settled, and how much did? | [`docs/q2.md`](docs/q2.md) | `notebooks/00_setup`, `02_reconciliation`, `02_tests`, `02_trace` |
+| Q3. Which cases require action, and can Finance sign off? | [`docs/q3.md`](docs/q3.md) | `notebooks/03_exceptions_and_signoff` |
+| Q4. Which design performs best for the two workloads? | [`docs/q4.md`](docs/q4.md) | `notebooks/04_benchmark` |
+| Q5. Can the bank recover a partial publication? | [`docs/q5.md`](docs/q5.md) | [`jobs/q5_recovery_job.json`](jobs/q5_recovery_job.json), `notebooks/05_*` |
+
+The three required outputs are Delta tables in `workspace.bdcc_f`, one set per dataset (`dev_*` for `development_F`, `full_*` for `full_F`), with both cutoffs in the same table:
+
+| Output | Table | Grain |
+| --- | --- | --- |
+| Reconciliation | `<tag>_reconciliation` | One row per cutoff, payment key and currency |
+| Exception queue | `<tag>_exception_queue` | One case per cutoff, payment key, currency and reason |
+| Daily close | `<tag>_daily_close_final` | One row per cutoff, payment day, bank and currency, with `blocking_case_count` and `sign_off_decision` |
+
+`<tag>_daily_close` is the intermediate Q2 aggregate that `daily_close_final` is built from. Amounts are integer minor units and currencies are never mixed in a row.
+
 ## Repository structure
 
 | Location | Contents |
 | --- | --- |
-| [`validation/`](validation/) | Dockerfile, validator and run script |
-| [`docs/q1.md`](docs/q1.md) | Source inventory, scoped keys and Q1 findings |
-| [`docs/q1-report-section.md`](docs/q1-report-section.md) | Q1 section for the group report |
-| [`docs/evidence/`](docs/evidence/) | Committed validation reports and join counts for both datasets |
+| [`notebooks/`](notebooks/) | Databricks notebooks for Q2–Q5 (`.py` source and `.ipynb`, run from a Databricks Git folder) |
+| [`jobs/`](jobs/) | Q5 multi-task Job definition |
+| [`validation/`](validation/) | Q1 Dockerfiles, validators and run script |
+| [`docs/`](docs/) | One document per question (`q1.md`–`q5.md`) and report sections |
+| [`docs/evidence/`](docs/evidence/) | Committed evidence for `development_F` and `full_F` (Q1 validation, Q2 totals and trace, Q3 sign-off and window trace, Q4 timings, Q5 recovery runs) |
+| [`tests/`](tests/) | Local test fixtures |
 | [`data/`](data/) | Data dictionary, development archive and local download location for the full archive |
 
 Git ignores the downloaded full archive and extracted CSV directories in `data/`, as well as local validation runs in `q1-output/`.
@@ -106,6 +141,19 @@ docker run --rm --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,size=4g,mode=1777 \
 ```
 
 The output is `data_quality_checks.csv`. The temporary mount provides scratch space for DuckDB in the validation container. Each count is scoped to the raw extract or to the specified payment day at a cutoff. To reproduce the development evidence, substitute `data/development_F` and use a separate output directory.
+
+## Databricks pipeline (Q2–Q4)
+
+Environment: Databricks Free Edition, serverless general compute, catalog `workspace`, schema `bdcc_f`. Clone this repository as a Databricks Git folder and run the notebooks from it.
+
+1. **Data.** Create the schema `workspace.bdcc_f` and the Volume `workspace.bdcc_f.raw`, then upload the nine CSV files of each release to `/Volumes/workspace/bdcc_f/raw/development_F/` and `/Volumes/workspace/bdcc_f/raw/full_F/`.
+2. **Bronze tables.** Run `notebooks/00_setup` with `dataset = development_F`, then with `dataset = full_F`. It loads the seven sources used by the close as STRING columns into `<tag>_<source>` and checks the row counts against Q1.
+3. **Reconciliation (Q2).** Run `notebooks/02_reconciliation` twice per dataset, with `dataset_tag = dev|full`, `payment_day = 2026-01-31`, `window_start = 2026-01-25` and `cutoff_name = C1`, then `C2`. Leave `output_prefix` empty. Each run replaces only its own cutoff and window (`replaceWhere`), so reruns do not duplicate rows and C2 never overwrites C1. Then run `02_tests` (every test returns 0 rows) and, optionally, `02_trace` for the payment trace.
+4. **Exceptions and sign-off (Q3).** Run `notebooks/03_exceptions_and_signoff` with the same `dataset_tag` and `payment_day`. It writes `<tag>_exception_queue` and `<tag>_daily_close_final` and stops if any of the tests E1–E3 or S1 fails.
+5. **Benchmark (Q4).** Run `notebooks/04_benchmark` with `dataset = full_F` after steps 2–4 for `full`, since it uses the Q2/Q3 tables as read-only references. It writes Parquet copies to the Volume `workspace.bdcc_f.q4`, the snapshot `q4_full_recon_c2_snapshot` and appends every timed run to `q4_full_timings`. Do not run other heavy work at the same time, because it distorts the timings.
+6. **Recovery (Q5).** Create and run the Job as described below. It writes only `q5_*` tables and never the `dev_*`/`full_*` tables.
+
+Notebook parameters are Databricks widgets (Parameters panel). Changing a widget re-runs only the cells that read it, so run the whole notebook after changing a parameter.
 
 ## Q5 recovery job
 

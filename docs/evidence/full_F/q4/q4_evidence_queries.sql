@@ -1,7 +1,7 @@
 -- Read-only queries that produced the CSVs in this folder (run in the Databricks SQL editor, 11 Dec 2026).
 
 -- q4_medians_by_session.csv: median per notebook session (run_started) and configuration
-SELECT run_started, count(*) AS timed_rows,
+SELECT run_started, count_if(round > 0) AS timed_rows,   -- round 0 = warm-up / one-off rows (logged from 11 Dec)
        round(median(CASE WHEN workload='W1' AND configuration='csv'      THEN seconds END), 2) AS w1_csv_median_s,
        round(median(CASE WHEN workload='W1' AND configuration='plain'    THEN seconds END), 2) AS w1_plain_median_s,
        round(median(CASE WHEN workload='W1' AND configuration='by_date'  THEN seconds END), 2) AS w1_by_date_median_s,
@@ -9,8 +9,9 @@ SELECT run_started, count(*) AS timed_rows,
        round(median(CASE WHEN workload='W2' AND configuration='snapshot' THEN seconds END), 2) AS w2_snapshot_median_s
 FROM workspace.bdcc_f.q4_full_timings GROUP BY run_started ORDER BY run_started;
 
--- q4_summary_session_2026-12-08T190819.csv: the session quoted in the notebook text
-SELECT workload, configuration, count(*) AS timed_runs, round(median(seconds), 2) AS median_s,
+-- q4_summary_session_<run_started>.csv: one session (2026-12-08T19:08:19+00:00 is quoted in the notebook text,
+-- 2026-12-11T16:57:22+00:00 is the reproduction run with the W2 warm-ups and the snapshot write logged)
+SELECT workload, configuration, count(*) AS rows, round(median(seconds), 2) AS median_s,
        round(min(seconds), 2) AS min_s, round(max(seconds), 2) AS max_s
 FROM workspace.bdcc_f.q4_full_timings WHERE run_started = '2026-12-08T19:08:19+00:00'
 GROUP BY workload, configuration;

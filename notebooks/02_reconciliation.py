@@ -4,25 +4,25 @@
 # environment_version = "6"
 # ///
 # MAGIC %md
-# MAGIC # 02_reconciliation — Q2: esperado vs liquidado
+# MAGIC # 02_reconciliation — Q2: expected vs settled
 # MAGIC
-# MAGIC Constrói, para **um cutoff**, a tabela `<tag>_reconciliation` (uma linha por cutoff, pagamento e moeda)
-# MAGIC e a tabela `<tag>_daily_close` (totais por cutoff, dia, banco e moeda).
-# MAGIC Correr duas vezes por dataset: `cutoff_name = C1` e `cutoff_name = C2`.
-# MAGIC A hora do cutoff é derivada de `payment_day` (C1 = D+1 08:00 UTC, C2 = D+2 08:00 UTC), por isso
-# MAGIC um nome e uma hora incoerentes não podem ser gravados.
+# MAGIC Builds, for **one cutoff**, the `<tag>_reconciliation` table (one row per cutoff, payment and currency)
+# MAGIC and the `<tag>_daily_close` table (totals per cutoff, day, bank and currency).
+# MAGIC Run twice per dataset: `cutoff_name = C1` and `cutoff_name = C2`.
+# MAGIC The cutoff time is derived from `payment_day` (C1 = D+1 08:00 UTC, C2 = D+2 08:00 UTC), so
+# MAGIC a mismatched name and time can never be written.
 # MAGIC
-# MAGIC Regras (Finance's Close Policy + evidência da Q1 em `docs/q1.md`):
-# MAGIC 1. Só entra o que foi entregue (manifest) **e** está efetivo até ao cutoff.
-# MAGIC 2. Chaves sempre com o sistema emissor.
-# MAGIC 3. Um replay conta uma vez.
-# MAGIC 4. Versão mais alta disponível; conteúdos diferentes na mesma versão = conflito (`dq_issue`).
-# MAGIC 5. Esperado = capturas − reversões efetivas − refunds concluídos (cada ajuste ligado a uma captura elegível).
-# MAGIC 6. Liquidado = soma das postings distintas (sinal já vem do provider).
-# MAGIC 7. Dia = data UTC do pedido; banco = terminal assignment em vigor no pedido.
-# MAGIC 8. Settlement sem mapping = UNLINKED, dia = booking_date, banco = bank_id ou UNKNOWN.
+# MAGIC Rules (Finance's Close Policy + Q1 evidence in `docs/q1.md`):
+# MAGIC 1. Only records delivered (manifest) **and** effective by the cutoff are included.
+# MAGIC 2. Keys always carry their issuing system.
+# MAGIC 3. A replay counts once.
+# MAGIC 4. Highest available version wins; different payloads at the same version = conflict (`dq_issue`).
+# MAGIC 5. Expected = captures − effective reversals − completed refunds (each adjustment linked to one eligible capture).
+# MAGIC 6. Settled = sum of distinct postings (the provider already supplies the sign).
+# MAGIC 7. Day = UTC date of the request; bank = terminal assignment in force at the request.
+# MAGIC 8. Settlement without a mapping = UNLINKED, day = booking_date, bank = bank_id or UNKNOWN.
 # MAGIC
-# MAGIC `dq_reasons` diz porque é que uma linha tem `dq_issue = true`, e `source_row_ids` inclui as linhas brutas que causaram o problema.
+# MAGIC `dq_reasons` says why a row has `dq_issue = true`, and `source_row_ids` includes the raw rows that caused the issue.
 
 # COMMAND ----------
 
@@ -47,10 +47,10 @@ W0 = dbutils.widgets.get("window_start")
 CUT = dbutils.widgets.get("cutoff_name")
 PREFIX = dbutils.widgets.get("output_prefix").strip()
 
-assert TAG in ("dev", "full"), "dataset_tag: dev ou full"
-assert CUT in ("C1", "C2"), "cutoff_name: C1 ou C2"
+assert TAG in ("dev", "full"), "dataset_tag: dev or full"
+assert CUT in ("C1", "C2"), "cutoff_name: C1 or C2"
 assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", D) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", W0)
-assert W0 <= D, "window_start tem de ser <= payment_day"
+assert W0 <= D, "window_start must be <= payment_day"
 assert PREFIX == "" or re.fullmatch(r"q5_[a-z0-9_]+", PREFIX), "output_prefix: empty or q5_<letters, digits, _>"
 
 
@@ -70,11 +70,11 @@ def in_job():
 # Q5: a Job only writes to workspace.bdcc_f.q5_* (Q4 reads dev_*/full_* as the reference)
 assert not (in_job() and PREFIX == ""), "Job runs must set output_prefix (q5_...), never write dev_*/full_*"
 
-# Hora do cutoff derivada do dia e do nome: C1 = D+1 08:00 UTC, C2 = D+2 08:00 UTC
+# Cutoff time derived from the day and the name: C1 = D+1 08:00 UTC, C2 = D+2 08:00 UTC
 TS = (date.fromisoformat(D) + timedelta(days={"C1": 1, "C2": 2}[CUT])).isoformat() + "T08:00:00Z"
 
 SCHEMA = "workspace.bdcc_f"
-# Cada corrida substitui só o seu cutoff e a sua janela de dias
+# Each run replaces only its own cutoff and its own window of days
 SCOPE = f"cutoff_name = '{CUT}' AND payment_day BETWEEN DATE '{W0}' AND DATE '{D}'"
 
 
@@ -94,11 +94,11 @@ def view(name, sql):
     return spark.table(name)
 
 
-print(f"dataset={TAG} dia={D} janela={W0}..{D} cutoff={CUT} {TS}")
+print(f"dataset={TAG} day={D} window={W0}..{D} cutoff={CUT} {TS}")
 
 # COMMAND ----------
 
-# MAGIC %md ## 1. Disponível no cutoff, replays e versões (regras 1, 3, 4)
+# MAGIC %md ## 1. Available at the cutoff, replays and versions (rules 1, 3, 4)
 
 # COMMAND ----------
 
@@ -106,7 +106,7 @@ TRANSPORT = {"source_row_id", "delivery_id"}
 
 
 def available(src, ts_col):
-    """Linhas entregues (manifest) e efetivas até ao cutoff. Timestamp inválido -> NULL -> fora."""
+    """Rows delivered (manifest) and effective by the cutoff. Invalid timestamp -> NULL -> excluded."""
     return f"""
       SELECT s.* FROM {T(src)} s
       JOIN {T('delivery_manifests')} m
@@ -116,7 +116,7 @@ def available(src, ts_col):
 
 
 def latest(src, key):
-    """Um registo por conteúdo (replay conta uma vez), versão mais alta, flag de conflito."""
+    """One record per payload (a replay counts once), highest version, conflict flag."""
     cols = ", ".join(c for c in spark.table(T(src)).columns if c not in TRANSPORT)
     k = ", ".join(key)
     return f"""
@@ -136,7 +136,7 @@ view("rf", latest("refund_events", ["processor_system", "refund_id"]))
 view("st", latest("settlement_lines", ["provider_system", "posting_id"]))
 view("mp", latest("reference_mappings", ["mapping_system", "mapping_id"]))
 
-# Capturas entregues com effective_at inválido: não contam, mas ficam visíveis com os IDs brutos
+# Captures delivered with an invalid effective_at: they do not count, but stay visible with their raw IDs
 view("bad_ts", f"""
   SELECT s.processor_system, s.processor_reference,
          collect_set(s.source_row_id) AS source_row_ids
@@ -150,7 +150,7 @@ view("bad_ts", f"""
 
 # COMMAND ----------
 
-# MAGIC %md ## 2. Pagamentos, dia e banco (regras 2, 7)
+# MAGIC %md ## 2. Payments, day and bank (rules 2, 7)
 
 # COMMAND ----------
 
@@ -174,18 +174,18 @@ payments = view("payments", f"""
    AND g.request_ts <  CAST(t.valid_to AS TIMESTAMP)
   WHERE to_date(g.request_ts) BETWEEN DATE '{W0}' AND DATE '{D}'""")
 
-# Verificação: uma linha por pagamento e todos com banco
+# Check: one row per payment and every payment has a bank
 chk = spark.sql("""
   SELECT count(*) AS n_rows,
          count(DISTINCT gateway_system, gateway_reference) AS n_keys,
          count_if(acquiring_bank_id IS NULL) AS n_no_bank
   FROM payments""").first()
 print(chk)
-assert chk.n_rows == chk.n_keys, "pagamento duplicado: gateway com 2 conteúdos ou terminal com 2 assignments"
+assert chk.n_rows == chk.n_keys, "duplicate payment: gateway with 2 payloads or terminal with 2 assignments"
 
 # COMMAND ----------
 
-# MAGIC %md ## 3. Mappings: processor/settlement -> pagamento (só destino único)
+# MAGIC %md ## 3. Mappings: processor/settlement -> payment (unique target only)
 
 # COMMAND ----------
 
@@ -206,17 +206,17 @@ view("bad_gw", """
 
 # COMMAND ----------
 
-# MAGIC %md ## 4. Esperado (regra 5)
+# MAGIC %md ## 4. Expected (rule 5)
 # MAGIC
-# MAGIC Cada reversão e refund concluído tem de apontar para **uma** captura elegível
-# MAGIC (`related_event_id` / `capture_event_id`). Captura em conflito ou com valor inválido: o valor fica de fora
-# MAGIC e a linha leva o motivo. Ajuste sem captura elegível: não é aplicado e fica com o motivo e os IDs.
+# MAGIC Every reversal and completed refund must point to **one** eligible capture
+# MAGIC (`related_event_id` / `capture_event_id`). Conflicting capture or invalid amount: the amount is left out
+# MAGIC and the row gets the reason. Adjustment without an eligible capture: not applied, kept with the reason and IDs.
 
 # COMMAND ----------
 
 view("expected", """
   WITH caps AS (SELECT * FROM pe WHERE event_type = 'CAPTURE'),
-  cap_ids AS (   -- uma linha por captura, mesmo com variantes em conflito
+  cap_ids AS (   -- one row per capture, even with conflicting variants
     SELECT processor_system, event_id,
            bool_or(is_conflict OR try_cast(amount_minor AS BIGINT) IS NULL) AS unusable
     FROM caps GROUP BY processor_system, event_id),
@@ -264,7 +264,7 @@ view("expected", """
 
 # COMMAND ----------
 
-# MAGIC %md ## 5. Liquidado e não ligado (regras 6, 8)
+# MAGIC %md ## 5. Settled and unlinked (rules 6, 8)
 
 # COMMAND ----------
 
@@ -297,7 +297,7 @@ view("unlinked", f"""
 
 # COMMAND ----------
 
-# MAGIC %md ## 6. Reconciliação e estado
+# MAGIC %md ## 6. Reconciliation and status
 
 # COMMAND ----------
 
@@ -361,10 +361,10 @@ recon = view("recon", f"""
 dups = spark.sql("""
   SELECT payment_key, currency_cd, count(*) AS n FROM recon
   GROUP BY payment_key, currency_cd HAVING count(*) > 1""").count()
-assert dups == 0, f"{dups} chaves repetidas na reconciliação"
+assert dups == 0, f"{dups} duplicate keys in the reconciliation"
 
 bad_scope = recon.where(f"NOT (payment_day BETWEEN DATE '{W0}' AND DATE '{D}')").count()
-assert bad_scope == 0, "linhas fora da janela: o replaceWhere iria falhar"
+assert bad_scope == 0, "rows outside the window: replaceWhere would fail"
 
 # COMMAND ----------
 
@@ -379,18 +379,18 @@ assert bad_scope == 0, "linhas fora da janela: o replaceWhere iria falhar"
 
 # COMMAND ----------
 
-# MAGIC %md ## 7. Gravar sem duplicar (replaceWhere por cutoff e janela)
+# MAGIC %md ## 7. Write without duplicating (replaceWhere by cutoff and window)
 
 # COMMAND ----------
 
 (recon.write.format("delta").mode("overwrite")
    .option("replaceWhere", SCOPE)
-   .option("mergeSchema", "true")   # aceita colunas novas sem apagar as outras cutoffs
+   .option("mergeSchema", "true")   # accepts new columns without deleting the other cutoffs
    .saveAsTable(out_table("reconciliation")))
 
 # COMMAND ----------
 
-# MAGIC %md ## 8. Daily close (totais por dia, banco e moeda)
+# MAGIC %md ## 8. Daily close (totals per day, bank and currency)
 
 # COMMAND ----------
 
@@ -400,7 +400,7 @@ close = spark.sql(f"""
          sum(settled_amount_minor) AS settled_total_minor,
          sum(outstanding_amount_minor) AS outstanding_total_minor,
          count(*) AS n_rows,
-         -- linhas com problema de dados contam só em n_dq_issue (o estado delas não é fiável)
+         -- rows with a data-quality issue count only in n_dq_issue (their status is not reliable)
          count_if(status = 'MATCHED' AND NOT dq_issue) AS n_matched,
          count_if(status = 'PENDING' AND NOT dq_issue) AS n_pending,
          count_if(status = 'OVERDUE' AND NOT dq_issue) AS n_overdue,
@@ -412,11 +412,11 @@ close = spark.sql(f"""
   GROUP BY cutoff_name, payment_day, acquiring_bank_id, currency_cd""")
 
 bad = close.where("n_rows <> n_matched + n_pending + n_overdue + n_oversettled + n_unlinked + n_dq_issue").count()
-assert bad == 0, "contagens por estado não somam o total de linhas"
+assert bad == 0, "status counts do not add up to the total number of rows"
 
 (close.write.format("delta").mode("overwrite")
    .option("replaceWhere", SCOPE)
-   .option("mergeSchema", "true")   # aceita colunas novas sem apagar as outras cutoffs
+   .option("mergeSchema", "true")   # accepts new columns without deleting the other cutoffs
    .saveAsTable(out_table("daily_close")))
 
 display(close.where(f"payment_day = DATE '{D}'").orderBy("bank_id", "currency_cd"))

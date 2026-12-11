@@ -1,0 +1,15 @@
+workload,configuration,rows,median_s,min_s,max_s
+W1,csv,3,24.37,23.89,24.73
+W1,plain,3,17.16,16.87,17.77
+W1,by_date,3,27.35,26.49,27.75
+W1 setup,csv,3,8.5,8.41,8.59
+W1 exec,csv,3,15.27,14.99,15.44
+W1 setup,plain,3,7.9,7.88,7.98
+W1 exec,plain,3,8.75,8.52,8.96
+W1 setup,by_date,3,19.31,19.31,20.28
+W1 exec,by_date,3,6.48,6.21,6.73
+W2 one-off,snapshot_write,1,24.23,24.23,24.23
+W2 warm-up,baseline,1,21.38,21.38,21.38
+W2 warm-up,snapshot,1,0.99,0.99,0.99
+W2,baseline,3,20.36,19.7,20.88
+W2,snapshot,3,0.67,0.66,0.74

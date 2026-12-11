@@ -1,0 +1,5 @@
+teste,erros
+E1 duplicates,0
+E2 non-matched or data-quality row without case,0
+E3 required fields with null,0
+S1 decision not consistent,0

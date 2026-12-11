@@ -1,0 +1,3 @@
+cutoff_name,cutoff_ts,payment_key,currency_cd,payment_day,acquiring_bank_id,expected_amount_minor,settled_amount_minor,outstanding_amount_minor,settlement_due_at,status,dq_issue,n_source_rows
+C1,2026-02-01 08:00:00,GW06|000474726,EUR,2026-01-31,BANK04,1611,0,1611,2026-02-02 08:00:00,PENDING,false,4
+C2,2026-02-02 08:00:00,GW06|000474726,EUR,2026-01-31,BANK04,1611,1611,0,2026-02-02 08:00:00,MATCHED,false,6

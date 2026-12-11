@@ -1,0 +1,7 @@
+source_row_id,source_table,delivery_id,delivered_at,used_in_C1,used_in_C2
+B01_terminal_assignments_000000376,terminal_assignments,B01_terminal_assignments_20260101T000000Z,2026-01-01T00:00:00Z,true,true
+B01_gateway_requests_000000164,gateway_requests,B01_gateway_requests_20260201T060000Z,2026-02-01T06:00:00Z,true,true
+B01_processor_events_000000331,processor_events,B01_processor_events_20260201T060000Z,2026-02-01T06:00:00Z,true,true
+B01_reference_mappings_000000320,reference_mappings,B01_reference_mappings_20260201T060000Z,2026-02-01T06:00:00Z,true,true
+B01_reference_mappings_000000321,reference_mappings,B01_reference_mappings_20260201T060000Z,2026-02-01T06:00:00Z,false,true
+B01_settlement_lines_000000177,settlement_lines,B01_settlement_lines_20260201T120000Z,2026-02-01T12:00:00Z,false,true

@@ -9,11 +9,11 @@ SELECT run_started, count_if(round > 0) AS timed_rows,   -- round 0 = warm-up / 
        round(median(CASE WHEN workload='W2' AND configuration='snapshot' THEN seconds END), 2) AS w2_snapshot_median_s
 FROM workspace.bdcc_f.q4_full_timings GROUP BY run_started ORDER BY run_started;
 
--- q4_summary_session_<run_started>.csv: one session (2026-12-08T19:08:19+00:00 is quoted in the notebook text,
--- 2026-12-11T16:57:22+00:00 is the reproduction run with the W2 warm-ups and the snapshot write logged)
+-- q4_summary_session_<run_started>.csv: one session (2026-12-11T20:46:51+00:00 is the final session quoted in the notebook
+-- text and in the report; 2026-12-08T19:08:19+00:00 and 2026-12-11T16:57:22+00:00 are earlier sessions kept for reference)
 SELECT workload, configuration, count(*) AS rows, round(median(seconds), 2) AS median_s,
        round(min(seconds), 2) AS min_s, round(max(seconds), 2) AS max_s
-FROM workspace.bdcc_f.q4_full_timings WHERE run_started = '2026-12-08T19:08:19+00:00'
+FROM workspace.bdcc_f.q4_full_timings WHERE run_started = '2026-12-11T20:46:51+00:00'
 GROUP BY workload, configuration;
 
 -- q4_w2_trace_check_c2.csv: trace from the materialised snapshot (left) vs full_exception_queue at C2 (right)

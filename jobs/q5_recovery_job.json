@@ -1,6 +1,6 @@
 {
   "name": "bdcc_f_q5_recovery",
-  "description": "Q5: recover a partial publication and reproduce both closes. Replace REPO_PATH with the Git folder path, e.g. /Workspace/Users/<email>/BDCC_Project. See docs/q5.md.",
+  "description": "Q5: recover a partial publication and reproduce both closes. Replace REPO_PATH with the Git folder path, e.g. /Workspace/Users/<email>/BDCC_Project. See project_guide.md.",
   "max_concurrent_runs": 1,
   "timeout_seconds": 0,
   "queue": {

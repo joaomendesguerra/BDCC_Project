@@ -23,12 +23,12 @@
 # MAGIC
 # MAGIC `<tag>_daily_close` is the Q2 intermediate table: the Job recomputes it, but it is not compared here.
 # MAGIC When `output_prefix = clean_prefix` (clean run) it records the reference counts and hashes, after a
-# MAGIC sanity check against the full-release numbers in `docs/q3.md`.
+# MAGIC sanity check against the full-release Q3 evidence.
 # MAGIC The stage is deduced, so the failed run (and its Repair) and the rerun use the same parameters:
 # MAGIC `clean_reference` if `output_prefix = clean_prefix`; `after_repair` if `05_failure_point` fired the
 # MAGIC injected failure in this same `job_run_id` (a Repair run keeps it); otherwise `after_rerun`.
 # MAGIC Results are appended to `workspace.bdcc_f.<output_prefix>_<tag>_recovery_evidence`; the last cell fails
-# MAGIC the Job unless every check passes. Only writes to `workspace.bdcc_f.q5_*`. Documentation: `docs/q5.md`
+# MAGIC the Job unless every check passes. Only writes to `workspace.bdcc_f.q5_*`. Execution guide: `project_guide.md`
 
 # COMMAND ----------
 
@@ -274,11 +274,11 @@ if not IS_CLEAN:
 
 # COMMAND ----------
 
-# MAGIC %md ## 5. Sanity check of the clean run against `docs/q3.md` (full release, D = 2026-01-31)
+# MAGIC %md ## 5. Sanity check of the clean run against the Q3 reference (full release, D = 2026-01-31)
 
 # COMMAND ----------
 
-# Sign-off for D from docs/q3.md: (bank, currency) -> (rows C1, blocking C1, rows C2, blocking C2)
+# Sign-off for D from the full-release Q3 evidence: (bank, currency) -> (rows C1, blocking C1, rows C2, blocking C2)
 Q3_FULL = {
     ("BANK01", "EUR"): (60451, 2586, 60180, 6664), ("BANK01", "GBP"): (9933, 476, 9889, 1098),
     ("BANK02", "EUR"): (60905, 2419, 60760, 6575), ("BANK02", "GBP"): (9823, 398, 9846, 1097),
@@ -312,10 +312,10 @@ if IS_CLEAN and TAG == "full" and D == "2026-01-31":
             mismatches.append(f"queue {r['cutoff_name']} for D: got {(r['cases'], r['blocking'])}, "
                               f"expected {Q3_QUEUE_D.get(r['cutoff_name'])}")
     # Stop before writing any evidence if the clean run does not reproduce the reported Q3 numbers
-    assert not mismatches, "Clean run differs from docs/q3.md:\n" + "\n".join(mismatches)
+    assert not mismatches, "Clean run differs from the full-release Q3 reference:\n" + "\n".join(mismatches)
     ev(check_name="q3_sanity", table_name=out_table(PREFIX, "daily_close_final"), passed=True,
        detail=json.dumps({"closes": len(got), "queue_for_D": Q3_QUEUE_D}))
-    print("Clean run matches docs/q3.md.")
+    print("Clean run matches the full-release Q3 reference.")
 
 # COMMAND ----------
 

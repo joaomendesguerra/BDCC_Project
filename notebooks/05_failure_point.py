@@ -17,7 +17,7 @@
 # MAGIC    A new `failure_token` reproduces the failure.
 # MAGIC
 # MAGIC Only writes to `workspace.bdcc_f.q5_*`, never to `dev_*`/`full_*` (Q4 reads them as the reference).
-# MAGIC Documentation: `docs/q5.md`
+# MAGIC Execution guide: `project_guide.md`
 
 # COMMAND ----------
 

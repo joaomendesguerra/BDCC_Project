@@ -12,7 +12,7 @@
 # MAGIC The cutoff time is derived from `payment_day` (C1 = D+1 08:00 UTC, C2 = D+2 08:00 UTC), so
 # MAGIC a mismatched name and time can never be written.
 # MAGIC
-# MAGIC Rules (Finance's Close Policy + Q1 evidence in `docs/q1.md`):
+# MAGIC Rules (Finance's Close Policy + Q1 evidence in `docs/evidence/`):
 # MAGIC 1. Only records delivered (manifest) **and** effective by the cutoff are included.
 # MAGIC 2. Keys always carry their issuing system.
 # MAGIC 3. A replay counts once.
